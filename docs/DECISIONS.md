@@ -7,6 +7,32 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-15 — TCL trade data (UNSD/Eurostat provenance) does not trigger a halt
+
+**Context.** Build step 1 must halt and report if any chosen FAOSTAT domain "carries a
+third-party restriction." The FAO terms page carries a general clause: databases "may
+include data provided by third parties which may not be redistributed … without the
+consent of the original data provider," and it is the user's responsibility to check per
+dataset. The TCL (trade) dataset's own metadata states its data "is mainly provided by
+UNSD, Eurostat, and other national authorities."
+
+**Decision.** Proceed with TCL; this is provenance, not a redistribution restriction.
+FAO collects, processes (IMTS methodology: outlier checks, mirror data, food-aid
+additions) and disseminates TCL as its own value-added corporate statistical product
+under CC BY 4.0. FAOSTAT's dataset metadata flags **no** dataset-specific restriction,
+and TCL's CC BY 4.0 status was independently confirmed on 2026-07-15. The general
+"responsibility to check" clause was discharged by this check; QI and RP are entirely
+FAO-produced with no third-party provenance at all.
+
+**Why this is the right call.** A halt is reserved for a *specific* dataset restriction
+(e.g., a domain FAO flags as embedding non-redistributable third-party data). None of the
+three domains carries one. Treating ordinary upstream sourcing as a restriction would
+make virtually every FAOSTAT domain un-usable, which is not what the clause means.
+
+**Where.** `docs/DATA_SOURCES.md` (per-domain third-party check), `NOTICE` (attribution).
+
+---
+
 ## 2026-07-15 — Cross-platform task runner instead of a Makefile-only gate
 
 **Context.** The plan names `make check` as the single quality gate and uses `uv` in

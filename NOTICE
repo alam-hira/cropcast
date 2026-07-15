@@ -7,17 +7,22 @@ Data attribution (FAOSTAT)
 ------------------------------------------------------------------------------
 CropCast fetches data at runtime from FAOSTAT (https://www.fao.org/faostat/).
 FAOSTAT datasets are published under CC BY 4.0 unless a dataset's own metadata
-states otherwise. Attribution in FAO's mandated format is recorded per domain in
-docs/DATA_SOURCES.md and reproduced in the generated report.
+states otherwise. Each domain's licence and third-party status were verified on
+2026-07-15; see docs/DATA_SOURCES.md for the full verification record.
 
-The mandated citation format is:
+Attribution in FAO's mandated format, one line per fetched domain:
 
-  FAO. [year of last update]. [Database: Dataset]. [Accessed on DD Month YYYY].
-  [URL] Licence: CC-BY-4.0.
+  FAO. 2025. FAOSTAT: Trade: Crops and livestock products. Accessed on 15 July 2026.
+  https://bulks-faostat.fao.org/production/Trade_CropsLivestock_E_All_Data_(Normalized).zip
+  Licence: CC-BY-4.0.
 
-The concrete attribution lines are written in build step 1, after each domain's
-bulk-download URL and licence metadata are verified on the live FAO site. This
-file will list one citation per fetched domain at that point.
+  FAO. 2026. FAOSTAT: Production: Production Indices. Accessed on 15 July 2026.
+  https://bulks-faostat.fao.org/production/Production_Indices_E_All_Data_(Normalized).zip
+  Licence: CC-BY-4.0.
+
+  FAO. 2025. FAOSTAT: Land, Inputs and Sustainability: Pesticides Use. Accessed on 15 July 2026.
+  https://bulks-faostat.fao.org/production/Inputs_Pesticides_Use_E_All_Data_(Normalized).zip
+  Licence: CC-BY-4.0.
 
 No FAOSTAT data files are distributed in this repository. They are downloaded on
 demand and cached outside the repository tree.
