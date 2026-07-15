@@ -1,0 +1,13 @@
+feature_set,horizon,model,area,rel_mae,n_pairs
+AR,1,persistence,Alphaland,1.000000,5
+AR,1,persistence,Betamar,1.000000,5
+AR,1,drift,Alphaland,0.000000,5
+AR,1,drift,Betamar,0.000000,5
+AR,2,persistence,Alphaland,1.000000,5
+AR,2,persistence,Betamar,1.000000,5
+AR,2,drift,Alphaland,0.000000,5
+AR,2,drift,Betamar,0.000000,5
+AR,3,persistence,Alphaland,1.000000,5
+AR,3,persistence,Betamar,1.000000,5
+AR,3,drift,Alphaland,0.000000,5
+AR,3,drift,Betamar,0.000000,5

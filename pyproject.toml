@@ -77,9 +77,9 @@ warn_unused_configs = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# scikit-learn ships no type information; we type our own call sites and don't demand
-# stubs from it. (Other untyped libraries get their override in the step that imports them.)
-module = ["sklearn.*"]
+# These libraries ship no type information; we type our own call sites and don't demand
+# stubs from them. (Each override is added in the step that first imports the library.)
+module = ["sklearn.*", "matplotlib.*"]
 ignore_missing_imports = true
 
 # --- pytest + coverage: the coverage gate is enforced on every run. ---
