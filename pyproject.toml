@@ -75,9 +75,12 @@ strict = true
 files = ["src", "tasks.py"]
 warn_unused_configs = true
 plugins = ["pydantic.mypy"]
-# Per-library `ignore_missing_imports` overrides (e.g. for sklearn, matplotlib) are
-# added in the step that first imports the untyped library, so mypy never reports an
-# unused config section in the meantime.
+
+[[tool.mypy.overrides]]
+# scikit-learn ships no type information; we type our own call sites and don't demand
+# stubs from it. (Other untyped libraries get their override in the step that imports them.)
+module = ["sklearn.*"]
+ignore_missing_imports = true
 
 # --- pytest + coverage: the coverage gate is enforced on every run. ---
 [tool.pytest.ini_options]
@@ -94,4 +97,5 @@ exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
+    "\\.\\.\\.",  # Protocol method stubs (bodies are just `...`)
 ]
