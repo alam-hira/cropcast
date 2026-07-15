@@ -7,7 +7,7 @@ The fixture below is small enough to add up by hand. Selected item+element obser
     Gamma  (code 3)   : 2000-2010, 11 positive values                -> 11 valid  (excluded: <12)
     World  (code 5000): 2000-2015, 16 values                         -> aggregate (excluded)
 
-Plus decoy rows (Alpha Import Value; Alpha Wheat Export Value) that must be filtered out.
+Plus decoy rows (Alpha Import value; Alpha Wheat Export value) that must be filtered out.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ def _rows_for(
     series: list[tuple[int, float | None]],
     *,
     item: str = AGG,
-    element: str = "Export Value",
+    element: str = "Export value",
 ) -> list[dict[str, str]]:
     return [
         synthetic.obs(area, item, element, year, value, area_code=area_code)
@@ -61,7 +61,7 @@ def _golden_rows() -> list[dict[str, str]]:
     rows += _rows_for("Gamma", "3", [(y, 100.0) for y in range(2000, 2011)])  # 11 valid
     rows += _rows_for("World", "5000", [(y, 1000.0) for y in range(2000, 2016)])  # aggregate
     # Decoys that must be filtered out (wrong element / wrong item):
-    rows += _rows_for("Alpha", "1", [(2000, 50.0)], element="Import Value")
+    rows += _rows_for("Alpha", "1", [(2000, 50.0)], element="Import value")
     rows += _rows_for("Alpha", "1", [(2000, 10.0)], item="Wheat")
     return rows
 

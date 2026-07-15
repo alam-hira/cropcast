@@ -7,6 +7,35 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-15 — Real FAOSTAT names: element "Export value", aggregate item "Crops and livestock products" (1882)
+
+**Context.** Step 11 (first real fetch) is where the aggregate-item discovery rule runs
+against live data. Inspecting the cached TCL file revealed two facts the placeholder specs
+got slightly wrong:
+
+1. The trade element is spelled **"Export value"** (lower-case v), not "Export Value".
+2. There is **no** item literally named "Agricultural products, total". The FAOSTAT
+   total-agriculture aggregate in TCL is **item code 1882, "Crops and livestock products"**
+   — the domain's own grand total (crops + livestock). The only other total-like item is
+   "Total Merchandise Trade" (code 10), which includes non-agricultural merchandise and is
+   therefore too broad.
+
+**Decision.** Set `TARGET_ELEMENT = "Export value"` and add "crops and livestock products"
+to the discovery's known-aggregate names, so `discover_aggregate_item` selects item 1882
+automatically. This is a genuine FAOSTAT-provided aggregate in a single consistent unit
+(1000 US$) — **not** a sum of per-item rows — so the halt condition (b) is not triggered.
+Recorded the chosen item name and code in `docs/DATA_SOURCES.md`.
+
+**Covariates verified against the same real data:** QI element "Gross Production Index
+Number (2014-2016 = 100)" (substring-matched; the per-capita variant is correctly excluded)
+on item "Agriculture"; RP element "Agricultural Use" on item "Pesticides (total)". Both
+specs matched as written — no change needed.
+
+**Where.** `src/cropcast/panel.py` (`TARGET_ELEMENT`, `_AGGREGATE_ITEM_EXACT`),
+`docs/DATA_SOURCES.md`.
+
+---
+
 ## 2026-07-15 — Exclude FAOSTAT regional/group areas so the panel is per-country
 
 **Context.** FAOSTAT's "Area" dimension mixes individual countries with regional and

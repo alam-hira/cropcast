@@ -29,16 +29,16 @@ def _tcl_rows() -> list[dict[str, str]]:
         ("Cland", "3", (50.0, 1.12)),
     ]:
         rows += [
-            synthetic.obs(area, agg, "Export Value", y, v, area_code=code)
+            synthetic.obs(area, agg, "Export value", y, v, area_code=code)
             for y, v in _expo(start, ratio)
         ]
     # A regional aggregate (excluded) and a decoy element (filtered at load).
     rows += [
-        synthetic.obs("World", agg, "Export Value", y, v, area_code="5000")
+        synthetic.obs("World", agg, "Export value", y, v, area_code="5000")
         for y, v in _expo(9000.0, 1.03)
     ]
     rows += [
-        synthetic.obs("Aland", agg, "Import Value", y, v, area_code="1")
+        synthetic.obs("Aland", agg, "Import value", y, v, area_code="1")
         for y, v in _expo(80.0, 1.04)
     ]
     return rows

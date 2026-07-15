@@ -46,13 +46,14 @@ for different terms.
 |---|---|
 | FAOSTAT domain code | `TCL` |
 | Dataset name | Trade: Crops and livestock products |
-| Element used | Export Value (unit: 1000 US$) |
+| Element used | **Export value** (unit: 1000 US$) — verified spelling (lower-case v) |
+| Aggregate item used | **Crops and livestock products** (item code `1882`) — the FAOSTAT total-agriculture aggregate for this domain; discovered in step 11 (see docs/DECISIONS.md) |
 | Domain page | <https://www.fao.org/faostat/en/#data/TCL> |
 | Bulk download (All Data, Normalized) | `https://bulks-faostat.fao.org/production/Trade_CropsLivestock_E_All_Data_(Normalized).zip` |
-| File size (manifest) | 271305 KB (~265 MB) |
+| File size (manifest) | 271305 KB (~265 MB); fetched 277,815,777 bytes |
 | Rows (manifest) | 17,270,631 |
 | Last updated (manifest `DateUpdate`) | 2025-12-23 |
-| SHA-256 | *recorded at first real fetch (step 11)* |
+| SHA-256 (fetched 2026-07-15) | `0598c7ac2ee797fc411ab50e396e9fd5b75f4094b7b539f6c16ea19da0eb94ef` |
 | Licence | CC BY 4.0 |
 
 **Third-party check.** FAOSTAT's description states the trade data "is mainly provided

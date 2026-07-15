@@ -19,10 +19,10 @@ _REQUIRED_ONLY = ["Area", "Item", "Element", "Year", "Unit", "Value"]
 
 def _valid_rows() -> list[dict[str, str]]:
     return [
-        synthetic.obs("Atlantis", "Agricultural Products, Total", "Export Value", 2000, 100.0),
-        synthetic.obs("Atlantis", "Agricultural Products, Total", "Export Value", 2001, 110.0),
-        synthetic.obs("Atlantis", "Agricultural Products, Total", "Import Value", 2000, 50.0),
-        synthetic.obs("Brobdingnag", "Agricultural Products, Total", "Export Value", 2000, 900.0),
+        synthetic.obs("Atlantis", "Agricultural Products, Total", "Export value", 2000, 100.0),
+        synthetic.obs("Atlantis", "Agricultural Products, Total", "Export value", 2001, 110.0),
+        synthetic.obs("Atlantis", "Agricultural Products, Total", "Import value", 2000, 50.0),
+        synthetic.obs("Brobdingnag", "Agricultural Products, Total", "Export value", 2000, 900.0),
     ]
 
 
@@ -36,7 +36,7 @@ def test_loads_valid_zip_with_expected_columns_and_types(tmp_path: Path) -> None
     assert isinstance(frame["area"].dtype, pd.CategoricalDtype)
     assert len(frame) == 4
     row = frame[(frame["area"] == "Atlantis") & (frame["year"] == 2001)].iloc[0]
-    assert row["element"] == "Export Value"
+    assert row["element"] == "Export value"
     assert row["value"] == pytest.approx(110.0)
 
 
@@ -48,15 +48,15 @@ def test_optional_code_columns_are_carried_through(tmp_path: Path) -> None:
 
 def test_elements_filter_keeps_only_requested(tmp_path: Path) -> None:
     zip_path = synthetic.write_zip(tmp_path / "tcl.zip", _valid_rows())
-    frame = load_domain(zip_path, "TCL", elements={"Export Value"})
-    assert set(frame["element"].unique()) == {"Export Value"}
+    frame = load_domain(zip_path, "TCL", elements={"Export value"})
+    assert set(frame["element"].unique()) == {"Export value"}
     assert len(frame) == 3
 
 
 def test_blank_value_becomes_nan_not_error(tmp_path: Path) -> None:
     rows = [
-        synthetic.obs("Atlantis", "Total", "Export Value", 2000, 100.0),
-        synthetic.obs("Atlantis", "Total", "Export Value", 2001, None),  # missing data
+        synthetic.obs("Atlantis", "Total", "Export value", 2000, 100.0),
+        synthetic.obs("Atlantis", "Total", "Export value", 2001, None),  # missing data
     ]
     zip_path = synthetic.write_zip(tmp_path / "tcl.zip", rows)
     frame = load_domain(zip_path, "TCL")
@@ -81,8 +81,8 @@ def test_missing_required_column_raises(tmp_path: Path) -> None:
 
 def test_non_numeric_value_raises_naming_row(tmp_path: Path) -> None:
     rows = [
-        synthetic.obs("Atlantis", "Total", "Export Value", 2000, 100.0),
-        {**synthetic.obs("Atlantis", "Total", "Export Value", 2001, 1.0), "Value": "not-a-number"},
+        synthetic.obs("Atlantis", "Total", "Export value", 2000, 100.0),
+        {**synthetic.obs("Atlantis", "Total", "Export value", 2001, 1.0), "Value": "not-a-number"},
     ]
     zip_path = synthetic.write_zip(tmp_path / "bad.zip", rows)
     with pytest.raises(SchemaValidationError, match="non-numeric Value at data row 1"):
@@ -91,8 +91,8 @@ def test_non_numeric_value_raises_naming_row(tmp_path: Path) -> None:
 
 def test_blank_area_raises_naming_row(tmp_path: Path) -> None:
     rows = [
-        synthetic.obs("Atlantis", "Total", "Export Value", 2000, 100.0),
-        {**synthetic.obs("Atlantis", "Total", "Export Value", 2001, 1.0), "Area": "   "},
+        synthetic.obs("Atlantis", "Total", "Export value", 2000, 100.0),
+        {**synthetic.obs("Atlantis", "Total", "Export value", 2001, 1.0), "Area": "   "},
     ]
     zip_path = synthetic.write_zip(tmp_path / "bad.zip", rows)
     with pytest.raises(SchemaValidationError, match="blank area at data row 1"):
@@ -100,7 +100,7 @@ def test_blank_area_raises_naming_row(tmp_path: Path) -> None:
 
 
 def test_non_integer_year_raises(tmp_path: Path) -> None:
-    rows = [{**synthetic.obs("Atlantis", "Total", "Export Value", 2000, 1.0), "Year": "19x0"}]
+    rows = [{**synthetic.obs("Atlantis", "Total", "Export value", 2000, 1.0), "Year": "19x0"}]
     zip_path = synthetic.write_zip(tmp_path / "bad.zip", rows)
     with pytest.raises(SchemaValidationError, match="non-integer Year at data row 0"):
         load_domain(zip_path, "TCL")
@@ -136,7 +136,7 @@ def test_ambiguous_multiple_csv_members_raises(tmp_path: Path) -> None:
 
 def test_latin1_encoding_is_detected(tmp_path: Path) -> None:
     # 'Côte d'Ivoire'-style non-ASCII names appear in real FAOSTAT files (cp1252/latin-1).
-    rows = [synthetic.obs("Café Republic", "Total", "Export Value", 2000, 100.0)]
+    rows = [synthetic.obs("Café Republic", "Total", "Export value", 2000, 100.0)]
     zip_path = synthetic.write_zip(tmp_path / "latin.zip", rows, encoding="latin-1")
     frame = load_domain(zip_path, "TCL")
     assert frame["area"].iloc[0] == "Café Republic"
@@ -181,8 +181,8 @@ def test_load_all_loads_each_domain(tmp_path: Path) -> None:
 
     frames = load_all(
         {"TCL": artifact("TCL", tcl), "QI": artifact("QI", qi)},
-        elements={"TCL": {"Export Value"}},
+        elements={"TCL": {"Export value"}},
     )
     assert set(frames) == {"TCL", "QI"}
-    assert set(frames["TCL"]["element"].unique()) == {"Export Value"}
+    assert set(frames["TCL"]["element"].unique()) == {"Export value"}
     assert len(frames["QI"]) == 1

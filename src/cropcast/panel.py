@@ -34,18 +34,21 @@ from cropcast.exceptions import (
     SchemaValidationError,
 )
 
-#: FAOSTAT element whose value is our forecasting target.
-TARGET_ELEMENT = "Export Value"
+#: FAOSTAT element whose value is our forecasting target. The live TCL data spells it
+#: "Export value" (lower-case v) — verified against the real file in step 11.
+TARGET_ELEMENT = "Export value"
 
 #: Area Code at or above which a FAOSTAT area is a regional/group aggregate, not a country.
 AGGREGATE_AREA_CODE_MIN = 5000
 
 # Ordered candidate names for the total-agriculture aggregate item, most-preferred first.
-# Matched case-insensitively. The real FAOSTAT label is confirmed at step 11 and can be
-# pinned via build_panel(item_override=...).
+# Matched case-insensitively. Confirmed against real TCL data in step 11: the live aggregate
+# is "Crops and livestock products" (item code 1882) — the domain's own grand total. The
+# other names are kept so the discovery still works on datasets that use the older labels.
 _AGGREGATE_ITEM_EXACT = (
     "agricultural products, total",
     "total agricultural products",
+    "crops and livestock products",
     "agriculture, total",
     "agricultural products total",
 )
