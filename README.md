@@ -1,65 +1,117 @@
 # CropCast
 
-*An evaluation-first rebuild of a 2024 MSc coursework project that forecast national
-agricultural export values with a neural network — and scored R² = −0.30 because it
-couldn't measure itself honestly. CropCast redoes the same task with leakage-free
-temporal validation, naïve baselines, and scale-aware metrics, and reports honestly
-on when machine learning beats "copy the old value."*
+My MSc coursework forecast countries' agricultural export values with a neural network and
+scored **R² = −0.30** — worse than guessing the mean — because the pipeline quietly rewrote
+its own test labels, imputed the target it was predicting, and never checked a baseline.
+**CropCast is the rebuild**: FAOSTAT data fetched under CC BY 4.0, leakage-free rolling-origin
+backtesting over **207 countries**, per-country evaluation against naïve baselines in
+log-growth space.
 
-> **Status: under construction.** This repository is being built step by step against
-> [`docs/BUILD_PLAN.md`](docs/BUILD_PLAN.md), which is the source of truth. Results,
-> the postmortem, and the full method write-up land in the final steps. Numbers in this
-> README will all come from the generated report — nothing is hand-typed.
+**Headline (real numbers, generated 2026-07-15):** the best model — plain **Ridge regression**
+— beats "copy last year's value" in **71% of countries at a 3-year horizon** (median relative
+MAE **0.81**, i.e. ~19% lower error than persistence). At 1 year, persistence is nearly
+unbeatable. The neural network is *not* the winner — and that honest result is the point.
 
-## What it does (target)
+![Median RelMAE by horizon](reports/median_relmae_by_horizon.png)
 
-- Fetches FAOSTAT bulk data (CC BY 4.0) at runtime and caches it locally — no data is
-  committed to the repo.
-- Builds a country-year panel of agricultural **export value**, works in **log-growth
-  space** so large and small economies count equally, and constructs leakage-free
-  training/evaluation pairs at horizons *h* ∈ {1, 2, 3}.
-- Backtests with **rolling-origin** evaluation and scores every model against **naïve
-  baselines** (persistence, drift) using a per-country MASE-style relative MAE.
-- Reports median relative MAE, win rate, per-target-year breakdowns, and an exact
-  reconciliation line (pairs constructed = pairs evaluated + counted exclusions).
+*Below the grey line (persistence = 1.0) is better. Ridge and the MLP pull furthest ahead at
+3 years; gradient boosting trails them; drift — extrapolating the recent trend — is worse than
+doing nothing.*
 
-## Requirements
+## What it found
 
-- Python ≥ 3.11
-- No API keys; the only network access is the one-time FAOSTAT bulk download during
-  `cropcast fetch` (the test suite and CI are fully offline).
+All numbers come from the generated [`reports/results.md`](reports/results.md); nothing is
+hand-typed. Median RelMAE vs persistence at horizon 3 (FULL feature set), with the share of
+countries beaten:
 
-## Setup and the quality gate
+| Model | Median RelMAE (h=3) | Win rate | Verdict |
+|---|---|---|---|
+| persistence | 1.000 | — | the baseline ("copy the old value") |
+| drift | 1.164 | 37.0% | worse than persistence |
+| **ridge** | **0.807** | **71.4%** | best — a simple linear model |
+| gradient boosting | 0.946 | 59.8% | beats persistence, but trails Ridge |
+| mlp | 0.815 | 67.2% | competitive, not the winner |
 
-`make` is not required. The project ships a small cross-platform task runner, so the
-same commands work on Windows, macOS, and Linux.
+- **ML beats persistence, modestly, and more as the horizon grows.** At 1 year the gains are
+  small; at 3 years they are clearest.
+- **Simpler is better.** Ridge beats gradient boosting and edges the MLP — which is exactly why
+  this rebuild uses scikit-learn and no TensorFlow.
+- **The agronomic covariates add almost nothing.** Adding production-index and pesticide
+  log-growths (the FULL set) barely changes the result versus a country's own export history
+  (AR): Ridge at h=3 is 0.806 (AR) vs 0.807 (FULL). The built-in ablation answers its own
+  question.
+- **The 2020 COVID trade shock is unpredictable three years out — and the report shows it**
+  (pooled RelMAE at target year 2020 is 1.85, versus ~0.7 for 2021–2024) instead of averaging
+  it away.
+
+## The postmortem
+
+The 2024 version failed in ways that are worth studying precisely because they are common.
+[`docs/POSTMORTEM.md`](docs/POSTMORTEM.md) walks through each finding and the exact CropCast
+mechanism that makes it impossible — in brief:
+
+1. Outlier "means" overwrote real values, **including test labels** → targets are never modified.
+2. Zeros became NaN and were kNN-imputed, **including the target** → no imputation exists here.
+3. Feature selection used the whole dataset → features are fixed in advance; scalers fit only
+   on training data, checked by a leakage tripwire.
+4. There was no baseline → baselines come first; the headline metric *is* the comparison.
+5. Deep nets trained on ~12 rows per country → one pooled model, per-country evaluation.
+6. Metrics were raw pooled dollars (and a meaningless 101% MAPE) → scale-aware per-country
+   ratios; median and win rate, not a dollar total.
+7. Incompatible units were summed → a single FAOSTAT aggregate item in one unit, or the build
+   halts.
+
+## Method (one paragraph)
+
+Export value of the total-agriculture aggregate item is taken per country-year, kept only when
+present and positive (no imputation), and modelled in **log-growth space** so an 8% change reads
+the same for the USA and Vanuatu. Training examples pair features observable at an origin year
+`t` (the three most recent 1-year export log-growths, optionally plus the same lags for the
+production index and pesticide use) with the target growth `h` years later. A **rolling-origin**
+backtest trains only on pairs fully observed by each origin and forecasts the future; scoring is
+a per-country MASE-style ratio against persistence. Every excluded data point is counted and the
+totals must reconcile or the run fails. Full tour: [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md).
+
+## Reproduce
+
+Requires Python ≥ 3.11 and no API keys; the only network access is a one-time FAOSTAT bulk
+download (~280 MB, cached outside the repo). The test suite and CI are fully offline.
 
 ```bash
-# 1. Create and activate a virtual environment
+# 1. Environment
 python -m venv .venv
 # Windows (PowerShell):   .venv\Scripts\Activate.ps1
 # macOS/Linux (bash):     source .venv/bin/activate
-
-# 2. Install the package with dev tooling
 pip install -e ".[dev]"
 
-# 3. Run the full quality gate (lint + format check + type check + tests+coverage)
-python tasks.py check
-```
+# 2. Quality gate (lint + format check + type check + tests with coverage)
+python tasks.py check      # or: make check   (identical; CI runs `make check`)
 
-If you have GNU `make` (CI does), `make check` runs the identical gate. Individual
-steps are also available: `python tasks.py lint | format | typecheck | test`.
-
-## Reproduce the results (once complete)
-
-```bash
+# 3. Run the pipeline
 cropcast fetch     # download + cache FAOSTAT bulk data (network, one-time)
-cropcast run       # build panel, backtest, score
-cropcast report    # write reports/results.md + charts
+cropcast run       # build panel, backtest, score  (offline once fetched)
+cropcast report    # write reports/results.md, the per-country CSV, and charts
 ```
+
+## Honest limitations
+
+- Annual macro data give ~30–60 usable years per country; even pooled, long-horizon
+  macro forecasting from a few variables is intrinsically hard. "Nothing beats persistence by
+  much" is a plausible and honest finding, not a bug.
+- Export values are current US$: exchange-rate and inflation effects are not deflated.
+- FAOSTAT revises history; results are tied to the recorded access date (15 July 2026).
+- FAOSTAT nests some areas below the aggregate cut (e.g. "China" as mainland, Taiwan, Hong Kong
+  and Macao); untangling these is out of scope.
+- A pooled model assumes partially shared growth dynamics; genuinely different mechanisms are
+  captured only through the input features. No country-identity features in core; no uncertainty
+  intervals; no causal claims.
 
 ## Licence and attribution
 
-Code is MIT (see [`LICENSE`](LICENSE)). Data is FAOSTAT under CC BY 4.0; attribution
-follows FAO's mandated citation format and is recorded in
-[`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md) and [`NOTICE`](NOTICE).
+Code is MIT ([`LICENSE`](LICENSE)). Data is FAOSTAT under CC BY 4.0; per-domain verification and
+the mandated citations are in [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md) and
+[`NOTICE`](NOTICE), and are reproduced in the generated report:
+
+> FAO. 2025. FAOSTAT: Trade: Crops and livestock products. Accessed on 15 July 2026.
+> https://bulks-faostat.fao.org/production/Trade_CropsLivestock_E_All_Data_(Normalized).zip
+> Licence: CC-BY-4.0.
