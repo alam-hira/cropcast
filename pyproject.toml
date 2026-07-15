@@ -67,7 +67,10 @@ select = ["E", "F", "I", "N", "UP", "B", "SIM", "W"]
 
 # --- mypy: real type-checking, strict on our own code. ---
 [tool.mypy]
-python_version = "3.11"
+# Pinned to 3.12 (the CI runtime), not the 3.11 floor: numpy's shipped stubs use
+# PEP 695 `type` syntax that mypy only parses under --python-version >= 3.12. Ruff
+# still targets py311 (below) so the code itself stays runnable on the 3.11 floor.
+python_version = "3.12"
 strict = true
 files = ["src", "tasks.py"]
 warn_unused_configs = true

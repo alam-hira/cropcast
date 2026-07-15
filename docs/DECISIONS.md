@@ -7,6 +7,37 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-15 — Vectorized load validation, not per-row pydantic
+
+**Context.** The architecture note for `load.py` says "pydantic row validation," and step 4
+must fail loud (SchemaValidationError naming the row) on a malformed file. But the TCL
+trade file has ~17 million rows; constructing a pydantic model per row would take minutes
+to hours and is not viable.
+
+**Decision.** Validate the schema with **vectorized pandas checks** (required columns
+present; Area/Item/Element non-empty; Year an integer; Value either blank=missing or a
+real number) applied per chunk, raising `SchemaValidationError` that names the offending
+file row and its contents. A pydantic `FaostatRow` model still pins the canonical schema
+as a documented contract and is available for typed single-record access. This keeps
+fail-loud validation at the data edge without an intractable per-row loop.
+
+**Also decided here:**
+
+- **Chunked reading with an optional `elements` filter.** The loader reads the CSV in
+  500k-row chunks and can keep only requested elements (e.g. "Export Value"), so the big
+  file never has to sit fully in memory. All rows are still schema-validated before any
+  filtering — a malformed row anywhere fails the run.
+- **Tolerant encoding.** FAOSTAT CSVs are not always UTF-8 (their metadata shows cp1252
+  artefacts), so the reader sniffs UTF-8 and falls back to latin-1.
+- **Test fixtures are generated in code** (`tests/synthetic.py`), not committed binary
+  ZIPs: deterministic, human-readable, values chosen for hand-computation, and trivially
+  "ours" (no real FAOSTAT rows). This satisfies the plan's synthetic-fixture requirement
+  while keeping the repo free of opaque blobs.
+
+**Where.** `src/cropcast/load.py`, `tests/synthetic.py`.
+
+---
+
 ## 2026-07-15 — TCL trade data (UNSD/Eurostat provenance) does not trigger a halt
 
 **Context.** Build step 1 must halt and report if any chosen FAOSTAT domain "carries a
@@ -59,9 +90,15 @@ Windows adds tooling for no benefit. A PowerShell-only script would not run in L
 **Context.** The plan requires Python ≥ 3.11 and pins CI to 3.12. The local interpreter
 is 3.14.
 
-**Decision.** Set `requires-python = ">=3.11"` and `target-version = "py311"` for ruff /
-`python_version = "3.11"` for mypy, so lint and type rules assume the lowest supported
-version (the safe, conservative choice) while the code still runs on 3.12 (CI) and 3.14
-(local). No 3.11-incompatible syntax is used.
+**Decision.** Set `requires-python = ">=3.11"` and ruff `target-version = "py311"`, so lint
+rules assume the lowest supported version (the safe, conservative choice) while the code
+runs on 3.12 (CI) and 3.14 (local). No 3.11-incompatible syntax is used.
+
+**Amendment (step 4).** mypy's `python_version` is pinned to **3.12**, not 3.11: numpy's
+bundled stubs use PEP 695 `type` statement syntax that mypy only parses under
+`--python-version >= 3.12`, so a 3.11 target made mypy fail while merely *parsing* numpy.
+3.12 is the CI runtime, so this matches where the gate actually runs; ruff stays at py311
+to keep the code installable and runnable on the 3.11 floor. (No environment here actually
+runs 3.11 — it is only the declared minimum.)
 
 **Where.** `pyproject.toml` (`[project]`, `[tool.ruff]`, `[tool.mypy]`).
