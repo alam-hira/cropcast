@@ -32,5 +32,5 @@ Thumbs.db
 /data/
 *.faostat.zip
 
-# Generated report images (the markdown report is committed at step 11).
-/reports/*.png
+# The generated report (reports/results.md, the per-country CSV, and the two PNG
+# charts) IS committed as the results of record — every README number comes from it.
