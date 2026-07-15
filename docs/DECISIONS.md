@@ -7,6 +7,50 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-15 — Exclude FAOSTAT regional/group areas so the panel is per-country
+
+**Context.** FAOSTAT's "Area" dimension mixes individual countries with regional and
+economic-group aggregates ("World", "Africa", "European Union (27)", income groups). The
+build is framed as *per-country* ("~190 countries"; "Vanuatu and the USA count equally"),
+but the spec §4.1 does not spell out how to drop the aggregates.
+
+**Decision.** Treat an area as an aggregate (and exclude it from the panel, counting how
+many) when its FAOSTAT Area Code is >= 5000 — FAO's documented convention where 5000 is
+"World" and 5100–5999 are regions/economic groups, while individual countries/territories
+sit below 5000. If no Area Code column is present (e.g. a minimal fixture), no area filter
+is applied and the excluded count is 0.
+
+**Why.** Keeping regional aggregates would double-count members inside their region totals,
+inflate the country count, and mix aggregates with members in both the pooled model and the
+per-country metrics — contradicting the per-country framing. The area-code convention is
+stable and documented.
+
+**Known limitation (documented, not fixed).** FAOSTAT also has *within-region* nested
+areas below code 5000 (e.g. "China" as mainland + Taiwan + Hong Kong + Macao). Untangling
+those is out of scope; noted as a limitation in the README.
+
+**Where.** `src/cropcast/panel.py` (`_is_aggregate_area_code`, exclusion counting).
+
+---
+
+## 2026-07-15 — Aggregate-item selection lives in panel.py with an override hook
+
+**Context.** The spec's aggregate-item discovery rule (choose the total-agriculture
+aggregate item in TCL for Export Value at first real run) needs a home. Config is meant
+for "domains, cache dir, window, horizons, gates," and the exact item name is only known
+after the real fetch (step 11).
+
+**Decision.** Keep the target element name and the ordered aggregate-item name patterns as
+constants in `panel.py`, with `discover_aggregate_item()` implementing the rule and
+`build_panel(..., item_override=...)` allowing an explicit pin. This keeps `Settings` lean;
+once step 11 identifies the real item, it is recorded in `docs/DATA_SOURCES.md` and can be
+pinned via the override. If no total-agriculture aggregate exists, discovery raises
+`AggregateItemNotFoundError` — the mandated halt (never sum per-item rows).
+
+**Where.** `src/cropcast/panel.py`.
+
+---
+
 ## 2026-07-15 — Vectorized load validation, not per-row pydantic
 
 **Context.** The architecture note for `load.py` says "pydantic row validation," and step 4

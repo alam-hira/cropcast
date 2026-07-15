@@ -1,0 +1,201 @@
+"""Golden tests for the panel: hand-computed completeness gate and exclusion counts.
+
+The fixture below is small enough to add up by hand. Selected item+element observations:
+
+    Alpha  (code 1)   : 2000-2015, 16 positive values                -> 16 valid  (INCLUDED)
+    Beta   (code 2)   : 2000-2014, 15 rows; 2005 = 0, 2006 = blank   -> 13 valid  (INCLUDED)
+    Gamma  (code 3)   : 2000-2010, 11 positive values                -> 11 valid  (excluded: <12)
+    World  (code 5000): 2000-2015, 16 values                         -> aggregate (excluded)
+
+Plus decoy rows (Alpha Import Value; Alpha Wheat Export Value) that must be filtered out.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+import synthetic
+from cropcast.config import Settings
+from cropcast.exceptions import (
+    AggregateItemNotFoundError,
+    CompletenessError,
+    ReconciliationError,
+    SchemaValidationError,
+)
+from cropcast.load import load_domain
+from cropcast.panel import (
+    Panel,
+    PanelReport,
+    _is_aggregate_area_code,
+    build_panel,
+    discover_aggregate_item,
+)
+
+AGG = "Agricultural Products, Total"
+
+
+def _rows_for(
+    area: str,
+    area_code: str,
+    series: list[tuple[int, float | None]],
+    *,
+    item: str = AGG,
+    element: str = "Export Value",
+) -> list[dict[str, str]]:
+    return [
+        synthetic.obs(area, item, element, year, value, area_code=area_code)
+        for year, value in series
+    ]
+
+
+def _golden_rows() -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    rows += _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])  # 16 valid
+    beta = [(y, 100.0) for y in range(2000, 2015)]  # 2000..2014
+    beta[5] = (2005, 0.0)  # nonpositive
+    beta[6] = (2006, None)  # missing
+    rows += _rows_for("Beta", "2", beta)  # 13 valid
+    rows += _rows_for("Gamma", "3", [(y, 100.0) for y in range(2000, 2011)])  # 11 valid
+    rows += _rows_for("World", "5000", [(y, 1000.0) for y in range(2000, 2016)])  # aggregate
+    # Decoys that must be filtered out (wrong element / wrong item):
+    rows += _rows_for("Alpha", "1", [(2000, 50.0)], element="Import Value")
+    rows += _rows_for("Alpha", "1", [(2000, 10.0)], item="Wheat")
+    return rows
+
+
+def _golden_panel(tmp_path: Path) -> Panel:
+    zip_path = synthetic.write_zip(tmp_path / "tcl.zip", _golden_rows())
+    frame = load_domain(zip_path, "TCL")
+    return build_panel(frame, Settings())
+
+
+def test_completeness_gate_and_counts_match_hand_computed(tmp_path: Path) -> None:
+    panel = _golden_panel(tmp_path)
+    r = panel.report
+
+    assert r.item == AGG
+    assert (r.year_min, r.year_max) == (2000, 2015)
+    assert r.total_observations == 58  # 16 + 15 + 11 + 16
+    assert r.aggregate_areas_excluded == 1
+    assert r.aggregate_observations_excluded == 16
+    assert r.countries_considered == 3
+    assert r.countries_included == 2
+    assert r.countries_excluded_insufficient == 1
+    assert r.missing_value_observations == 1
+    assert r.nonpositive_value_observations == 1
+    assert r.valid_observations_in_panel == 29  # Alpha 16 + Beta 13
+    assert r.valid_observations_excluded_by_gate == 11  # Gamma
+    assert r.excluded_country_valid_years == {"Gamma": 11}
+
+
+def test_panel_observations_are_valid_and_included_only(tmp_path: Path) -> None:
+    panel = _golden_panel(tmp_path)
+    assert panel.countries == ["Alpha", "Beta"]
+    assert len(panel.observations) == 29
+    assert (panel.observations["value"] > 0).all()
+    # Beta's zero (2005) and blank (2006) years are absent.
+    beta = panel.series("Beta")
+    assert 2005 not in beta.index
+    assert 2006 not in beta.index
+    assert beta.loc[2004] == pytest.approx(100.0)
+
+
+def test_reconciliation_holds(tmp_path: Path) -> None:
+    panel = _golden_panel(tmp_path)
+    panel.report.check()  # must not raise
+
+
+def test_reconciliation_error_when_counts_do_not_balance() -> None:
+    bad = PanelReport(
+        item=AGG,
+        year_min=2000,
+        year_max=2010,
+        min_valid_years=12,
+        total_observations=100,
+        aggregate_areas_excluded=0,
+        aggregate_observations_excluded=0,
+        countries_considered=1,
+        countries_included=1,
+        countries_excluded_insufficient=0,
+        missing_value_observations=0,
+        nonpositive_value_observations=0,
+        valid_observations_in_panel=1,  # 0+0+0+1+0 = 1 != 100
+        valid_observations_excluded_by_gate=0,
+        excluded_country_valid_years={},
+    )
+    with pytest.raises(ReconciliationError, match="reconciliation failed"):
+        bad.check()
+
+
+def test_no_country_passes_gate_raises_completeness(tmp_path: Path) -> None:
+    rows = _rows_for("Gamma", "3", [(y, 100.0) for y in range(2000, 2011)])  # 11 valid < 12
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    with pytest.raises(CompletenessError, match="no country has >= 12"):
+        build_panel(frame, Settings())
+
+
+def test_missing_area_code_skips_aggregate_filter(tmp_path: Path) -> None:
+    # A minimal frame without an Area Code column: no area filtering, count is 0.
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])
+    minimal = ["Area", "Item", "Element", "Year", "Unit", "Value"]
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows, columns=minimal), "TCL")
+    panel = build_panel(frame, Settings())
+    assert panel.report.aggregate_areas_excluded == 0
+    assert panel.countries == ["Alpha"]
+
+
+def test_duplicate_area_year_raises(tmp_path: Path) -> None:
+    rows = _rows_for("Alpha", "1", [(2000, 100.0), (2000, 101.0)])
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    with pytest.raises(SchemaValidationError, match="duplicate"):
+        build_panel(frame, Settings())
+
+
+def test_item_override_bypasses_discovery(tmp_path: Path) -> None:
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)], item="Custom Total")
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    panel = build_panel(frame, Settings(), item_override="Custom Total")
+    assert panel.report.item == "Custom Total"
+    assert panel.report.countries_included == 1
+
+
+# --- discover_aggregate_item ----------------------------------------------------------
+
+
+def test_discover_prefers_exact_known_label() -> None:
+    assert discover_aggregate_item(["Wheat", AGG, "Maize"]) == AGG
+
+
+def test_discover_accepts_single_token_match() -> None:
+    items = ["Wheat", "Total Agriculture Trade"]
+    assert discover_aggregate_item(items) == "Total Agriculture Trade"
+
+
+def test_discover_raises_when_none_match() -> None:
+    with pytest.raises(AggregateItemNotFoundError):
+        discover_aggregate_item(["Wheat", "Maize", "Barley"])
+
+
+def test_discover_raises_when_ambiguous() -> None:
+    with pytest.raises(AggregateItemNotFoundError):
+        discover_aggregate_item(["Total Agricultural Exports", "Total Agriculture Imports"])
+
+
+def test_series_returns_year_indexed_values(tmp_path: Path) -> None:
+    panel = _golden_panel(tmp_path)
+    alpha = panel.series("Alpha")
+    assert isinstance(alpha, pd.Series)
+    assert list(alpha.index) == list(range(2000, 2016))  # sorted by year
+    assert (alpha == 100.0).all()  # values written as exactly 100
+
+
+def test_is_aggregate_area_code_guard() -> None:
+    assert _is_aggregate_area_code("5000") is True
+    assert _is_aggregate_area_code("4999") is False
+    assert _is_aggregate_area_code("1") is False
+    # Non-numeric or missing codes are treated as "not an aggregate" (kept as a country).
+    assert _is_aggregate_area_code("not-a-number") is False
+    assert _is_aggregate_area_code(None) is False
