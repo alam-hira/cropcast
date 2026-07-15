@@ -72,12 +72,9 @@ strict = true
 files = ["src", "tasks.py"]
 warn_unused_configs = true
 plugins = ["pydantic.mypy"]
-
-[[tool.mypy.overrides]]
-# These libraries ship no (or incomplete) type information; we still type our
-# own call sites, we just don't demand stubs from third parties.
-module = ["sklearn.*", "matplotlib.*"]
-ignore_missing_imports = true
+# Per-library `ignore_missing_imports` overrides (e.g. for sklearn, matplotlib) are
+# added in the step that first imports the untyped library, so mypy never reports an
+# unused config section in the meantime.
 
 # --- pytest + coverage: the coverage gate is enforced on every run. ---
 [tool.pytest.ini_options]
