@@ -1,0 +1,23 @@
+CropCast
+Copyright (c) 2026 Hira Alam
+Licensed under the MIT License (see LICENSE).
+
+------------------------------------------------------------------------------
+Data attribution (FAOSTAT)
+------------------------------------------------------------------------------
+CropCast fetches data at runtime from FAOSTAT (https://www.fao.org/faostat/).
+FAOSTAT datasets are published under CC BY 4.0 unless a dataset's own metadata
+states otherwise. Attribution in FAO's mandated format is recorded per domain in
+docs/DATA_SOURCES.md and reproduced in the generated report.
+
+The mandated citation format is:
+
+  FAO. [year of last update]. [Database: Dataset]. [Accessed on DD Month YYYY].
+  [URL] Licence: CC-BY-4.0.
+
+The concrete attribution lines are written in build step 1, after each domain's
+bulk-download URL and licence metadata are verified on the live FAO site. This
+file will list one citation per fetched domain at that point.
+
+No FAOSTAT data files are distributed in this repository. They are downloaded on
+demand and cached outside the repository tree.
