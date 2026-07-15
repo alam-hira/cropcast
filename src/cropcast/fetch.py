@@ -116,6 +116,24 @@ def fetch_all(settings: Settings, *, force: bool = False) -> dict[str, DomainArt
     return {d.code: fetch_domain(d, settings, force=force) for d in settings.domains}
 
 
+def cached_artifacts(settings: Settings) -> dict[str, DomainArtifact]:
+    """Return the already-cached artifacts without touching the network (offline).
+
+    Raises :class:`DataFetchError` naming the first domain that has not been fetched yet,
+    so ``cropcast run`` fails loudly with "run fetch first" rather than downloading.
+    """
+    out: dict[str, DomainArtifact] = {}
+    for domain in settings.domains:
+        dest = settings.cache_dir / _filename_for(domain.bulk_url)
+        meta = _meta_path(dest)
+        if not (dest.exists() and meta.exists()):
+            raise DataFetchError(
+                f"{domain.code} is not cached at {dest}; run `cropcast fetch` first"
+            )
+        out[domain.code] = _load_meta(meta)
+    return out
+
+
 # --- internal seams (module-level so tests can monkeypatch the network away) ---------
 
 
