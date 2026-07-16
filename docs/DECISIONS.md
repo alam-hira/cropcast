@@ -7,6 +7,29 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-16 — Wire up the `year_min` / `year_max` panel-window clip (code-quality review)
+
+**Context.** `Settings.year_min` / `year_max` were documented as an inclusive "clip of
+the panel window", carried a cross-field validator, and were parsed from
+`CROPCAST_YEAR_MIN` / `CROPCAST_YEAR_MAX` — but `build_panel` never consumed them.
+`evaluate.rolling_origins` reads `panel.report.year_min/max`, which are the *actual data*
+min/max, not the requested clip. Net effect: the fields were a silent no-op, so a user
+clipping the window (to exclude the COVID targets, or to match the spec's expected
+≈1991–2023 range) got the full snapshot with no error and no effect.
+
+**Decision.** Apply the clip inside `build_panel`, immediately after item selection, so
+every downstream count (totals, aggregate split, validity, completeness gate,
+reconciliation) is computed on the clipped window. This makes behaviour match the field's
+long-standing documentation rather than reversing any decision. An empty window continues
+to fail loud via the existing `CompletenessError` (no country meets the gate).
+
+**Where.** `src/cropcast/panel.py` (`build_panel`); regression tests in
+`tests/test_panel.py` (`test_year_window_clip_restricts_the_panel`,
+`test_year_window_open_ended_clip`). Found and fixed in the code-quality review
+(`docs/REVIEW_CODE_QUALITY.md`).
+
+---
+
 ## 2026-07-15 — Real FAOSTAT names: element "Export value", aggregate item "Crops and livestock products" (1882)
 
 **Context.** Step 11 (first real fetch) is where the aggregate-item discovery rule runs
