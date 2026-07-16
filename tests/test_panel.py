@@ -162,6 +162,30 @@ def test_item_override_bypasses_discovery(tmp_path: Path) -> None:
     assert panel.report.countries_included == 1
 
 
+def test_year_window_clip_restricts_the_panel(tmp_path: Path) -> None:
+    # Alpha spans 2000-2015 (16 valid years). Clipping the window to [2004, 2011]
+    # (inclusive) must restrict the panel to those 8 years — every downstream count
+    # and the window itself reflect the clip. Regression: the settings.year_min/
+    # year_max fields used to be validated and env-parsed but never applied.
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    panel = build_panel(frame, Settings(min_valid_years=4, year_min=2004, year_max=2011))
+    assert (panel.report.year_min, panel.report.year_max) == (2004, 2011)
+    assert panel.report.total_observations == 8  # 2004..2011 inclusive
+    assert panel.report.valid_observations_in_panel == 8
+    assert list(panel.series("Alpha").index) == list(range(2004, 2012))
+    panel.report.check()  # counts still reconcile on the clipped window
+
+
+def test_year_window_open_ended_clip(tmp_path: Path) -> None:
+    # Only a lower bound: keep 2010 onward, drop everything before it.
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    panel = build_panel(frame, Settings(min_valid_years=4, year_min=2010))
+    assert (panel.report.year_min, panel.report.year_max) == (2010, 2015)
+    assert panel.report.total_observations == 6  # 2010..2015 inclusive
+
+
 # --- discover_aggregate_item ----------------------------------------------------------
 
 

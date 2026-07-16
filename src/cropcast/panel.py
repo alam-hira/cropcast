@@ -10,6 +10,8 @@ ethos:
   incompatible summing was a real failure of the 2024 project).
 * **Per-country only.** FAOSTAT regional/economic-group areas (Area Code >= 5000) are
   excluded and counted, so the analysis is genuinely per-country — see docs/DECISIONS.md.
+* **Window clip.** ``settings.year_min`` / ``settings.year_max`` (either optional) clip the
+  panel to an inclusive year range before any counting; ``None`` uses the whole snapshot.
 * **Validity.** An observation is valid iff its value exists and is > 0 (log-growth is
   undefined at zero; zero/negative values are excluded and counted, never patched).
 * **Completeness gate.** A country enters the panel iff it has at least
@@ -161,6 +163,13 @@ def build_panel(
         item = discover_aggregate_item(_unique(export["item"]))
 
     selected = export[export["item"] == item].copy()
+    # Apply the optional panel-window clip (inclusive) before anything else, so every
+    # downstream count — totals, aggregate split, validity, the completeness gate, and
+    # the reconciliation — is computed on the clipped window. None means "whole snapshot".
+    if settings.year_min is not None:
+        selected = selected[selected["year"] >= settings.year_min]
+    if settings.year_max is not None:
+        selected = selected[selected["year"] <= settings.year_max]
     if bool(selected.duplicated(["area", "year"]).any()):
         dup = selected[selected.duplicated(["area", "year"], keep=False)].iloc[0]
         raise SchemaValidationError(
