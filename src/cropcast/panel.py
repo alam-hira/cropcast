@@ -36,6 +36,7 @@ from cropcast.config import Settings
 from cropcast.exceptions import (
     AggregateItemNotFoundError,
     CompletenessError,
+    DenyListInvariantError,
     ReconciliationError,
     SchemaValidationError,
 )
@@ -70,6 +71,20 @@ _NON_COUNTRY_AREA_CODES: dict[int, str] = {
     228: "USSR — dissolved 1991 (its successor states are kept separately)",
     248: "Yugoslav SFR — dissolved 1992 (its successor states are kept separately)",
 }
+
+#: The single roll-up identity that exists in the real TCL snapshot: area 351 ("China") is
+#: exactly the sum of its four reporting economies. Established by an exact search (MILP over
+#: all 215 sub-5000 areas, so *proven* rather than sampled) against the 2026-07-15 snapshot:
+#: it holds in all 64 years, and it is the only such relation in the whole area set — see
+#: docs/AUDIT_FIXES.md (A1). `_verify_deny_list_invariant` re-checks it on every real build.
+_CHINA_ROLLUP_CODE = 351
+_CHINA_PART_CODES = (41, 96, 128, 214)
+
+#: Relative tolerance for the roll-up identity. FAO's own arithmetic leaves ~4e-10 relative
+#: deviation on it (measured), so an exact `==` would fire on float noise. 1e-6 is loose
+#: enough to ignore that and far tighter than any real change of membership: dropping even
+#: the smallest part (Macao) moves the sum by ~0.4%, four orders of magnitude above this.
+_ROLLUP_REL_TOLERANCE = 1e-6
 
 # Ordered candidate names for the total-agriculture aggregate item, most-preferred first.
 # Matched case-insensitively. Confirmed against real TCL data in step 11: the live aggregate
@@ -186,8 +201,16 @@ def build_panel(
     settings: Settings,
     *,
     item_override: str | None = None,
+    verify_deny_list: bool = False,
 ) -> Panel:
-    """Construct the export-value panel from loaded TCL rows. See the module docstring."""
+    """Construct the export-value panel from loaded TCL rows. See the module docstring.
+
+    ``verify_deny_list`` opts into :func:`_verify_deny_list_invariant`, which asserts that
+    FAOSTAT's area structure still matches what `_NON_COUNTRY_AREA_CODES` assumes. It is off
+    by default and on for the real fetch path (``cli.cmd_run``): the synthetic fixtures carry
+    a handful of invented areas, not FAOSTAT's real list, so holding them to the real
+    snapshot's structure would assert nothing about FAOSTAT. See docs/DECISIONS.md.
+    """
     export = frame[frame["element"] == TARGET_ELEMENT]
     if item_override is not None:
         item = item_override
@@ -195,6 +218,11 @@ def build_panel(
         item = discover_aggregate_item(_unique(export["item"]))
 
     selected = export[export["item"] == item].copy()
+    if verify_deny_list:
+        # Before the year clip, deliberately: the invariant asks what the *snapshot* contains,
+        # and the dissolved states stop reporting decades before it ends (USSR: 1991). Run on
+        # the clipped frame, a legitimate CROPCAST_YEAR_MIN=2010 would look like a restructure.
+        _verify_deny_list_invariant(selected)
     # Apply the optional panel-window clip (inclusive) before anything else, so every
     # downstream count — totals, aggregate split, validity, the completeness gate, and
     # the reconciliation — is computed on the clipped window. None means "whole snapshot".
@@ -275,6 +303,79 @@ def build_panel(
 # --- helpers --------------------------------------------------------------------------
 
 
+def _verify_deny_list_invariant(selected: pd.DataFrame) -> None:
+    """Fail loud if FAOSTAT's area structure no longer matches what the deny-list assumes.
+
+    `_NON_COUNTRY_AREA_CODES` is a fixed list of codes, proven complete against exactly one
+    snapshot (2026-07-15, SHA `0598c7ac…`) and no other. FAOSTAT revises its area list, so the
+    standing risk — disclosed in the README and flagged by both reviews — is that a re-fetch
+    introduces a *newly nested* aggregate which then scores as a country. This guards the
+    thing that would actually cause that (an area restructure), by asserting both:
+
+    * (a) every denied code is still present. If one vanishes, the deny-list is filtering a
+      code FAOSTAT no longer uses, and whatever replaced it is not being filtered.
+    * (b) the one known roll-up identity, 351 == 41 + 96 + 128 + 214, still holds. If it
+      stops, the roll-up's membership changed underneath the list.
+
+    Deliberately **not** a general "does any area equal the sum of the others" guard. That
+    question is subset-sum: the exact form (MILP over 215 areas) takes minutes per run, and a
+    cheap approximation would *look* like a completeness guarantee without being one — which
+    is the one thing this project must not ship. The targeted pair costs ~nothing, guards the
+    real trigger, and promises only what it checks. See docs/DECISIONS.md (2026-07-17).
+
+    Skips cleanly when there is no ``area_code`` column, or when the data carries none of the
+    denied codes at all: the deny-list never applied to such data, so it cannot have been
+    violated (same reasoning as :func:`_split_off_non_countries`). The residual is narrow and
+    deliberate — a snapshot where *every* denied code vanished at once also skips. That would
+    be a wholesale replacement of FAOSTAT's area coding, not the incremental drift this
+    guards; claiming to catch it would be exactly the false promise described above.
+    """
+    if "area_code" not in selected.columns:
+        return
+    present = {code for code in selected["area_code"].map(_as_area_code) if code is not None}
+    if not any(code in present for code in _NON_COUNTRY_AREA_CODES):
+        return
+    missing = sorted(code for code in _NON_COUNTRY_AREA_CODES if code not in present)
+    if missing:
+        named = "; ".join(f"{code} ({_NON_COUNTRY_AREA_CODES[code]})" for code in missing)
+        raise DenyListInvariantError(
+            f"deny-list presence check failed: Area Code(s) {missing} are no longer in the "
+            f"FAOSTAT snapshot — {named}. The non-country deny-list was verified complete "
+            "against the 2026-07-15 snapshot; a code leaving the area list means FAOSTAT "
+            "restructured, so that verification no longer carries and a newly nested "
+            "aggregate could be scoring as a country. Re-verify the deny-list against this "
+            "snapshot (see docs/AUDIT_FIXES.md, A1) before trusting a per-country result."
+        )
+    _verify_china_rollup(selected)
+
+
+def _verify_china_rollup(selected: pd.DataFrame) -> None:
+    """Assert area 351 still equals the sum of its four parts, in every year 351 reports."""
+    codes = selected["area_code"].map(_as_area_code)
+    reported = selected[(codes == _CHINA_ROLLUP_CODE) & selected["value"].notna()]
+    rollup = reported.groupby("year")["value"].sum()
+    parts = selected[codes.isin(_CHINA_PART_CODES)].groupby("year")["value"].sum()
+    # A part that stops reporting in a year 351 covers leaves its share out of the sum, so the
+    # identity breaks and we fire — which is correct: that *is* a change of membership.
+    aligned = parts.reindex(rollup.index, fill_value=0.0)
+
+    deviation = (rollup - aligned).abs()
+    breaks = deviation > rollup.abs() * _ROLLUP_REL_TOLERANCE
+    if not bool(breaks.any()):
+        return
+    year = int(breaks.idxmax())  # first offending year, for a message that names one case
+    raise DenyListInvariantError(
+        f"deny-list roll-up identity check failed: Area Code {_CHINA_ROLLUP_CODE} no longer "
+        f"equals the sum of {list(_CHINA_PART_CODES)} — in {year} it reports "
+        f"{rollup.loc[year]:.6g} against a parts sum of {aligned.loc[year]:.6g} "
+        f"({int(breaks.sum())} of {len(breaks)} reported years break the identity, relative "
+        f"tolerance {_ROLLUP_REL_TOLERANCE:g}). This identity held in all 64 years of the "
+        "2026-07-15 snapshot and was the sole roll-up in its whole area set, so a break means "
+        "FAOSTAT restructured its areas. Re-verify the deny-list against this snapshot (see "
+        "docs/AUDIT_FIXES.md, A1) before trusting a per-country result."
+    )
+
+
 def _unique(series: pd.Series) -> list[str]:
     # Categorical columns list *all* categories from .unique(); this returns only those
     # actually present, as plain strings.
@@ -291,12 +392,22 @@ def _split_off_aggregates(selected: pd.DataFrame) -> tuple[pd.DataFrame, int, in
     return countries, len(aggregates), int(aggregates["area"].astype("object").nunique())
 
 
+def _as_area_code(code: object) -> int | None:
+    """Parse a FAOSTAT Area Code to ``int``, or ``None`` if it is not one.
+
+    The single place that decides what counts as an area code, so the two filters and the
+    deny-list invariant cannot drift apart on e.g. a zero-padded ``"0351"``.
+    """
+    try:
+        return int(str(code))
+    except (TypeError, ValueError):
+        return None
+
+
 def _is_aggregate_area_code(code: object) -> bool:
     """True if the FAOSTAT area code denotes a regional/group aggregate (>= 5000)."""
-    try:
-        return int(str(code)) >= AGGREGATE_AREA_CODE_MIN
-    except (TypeError, ValueError):
-        return False
+    parsed = _as_area_code(code)
+    return parsed is not None and parsed >= AGGREGATE_AREA_CODE_MIN
 
 
 def _split_off_non_countries(selected: pd.DataFrame) -> tuple[pd.DataFrame, int, int]:
@@ -333,10 +444,7 @@ def _is_non_country_area_code(code: object) -> bool:
     stop filtering if FAOSTAT ever changed the code formatting, which on this path would
     quietly re-contaminate the panel rather than fail loud.
     """
-    try:
-        return int(str(code)) in _NON_COUNTRY_AREA_CODES
-    except (TypeError, ValueError):
-        return False
+    return _as_area_code(code) in _NON_COUNTRY_AREA_CODES
 
 
 def _valid_year_counts(all_areas: pd.Series, valid: pd.DataFrame) -> dict[str, int]:

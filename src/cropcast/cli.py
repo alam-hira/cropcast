@@ -99,7 +99,14 @@ def cmd_run(
     artifacts = cached_artifacts(settings)
     frames = load_all(artifacts, elements={settings.target_domain.code: {TARGET_ELEMENT}})
 
-    panel = build_panel(frames[settings.target_domain.code], settings, item_override=item_override)
+    # verify_deny_list=True: this is the real FAOSTAT path, and the only one where the
+    # non-country deny-list's assumptions about FAO's area structure are meaningful to check.
+    panel = build_panel(
+        frames[settings.target_domain.code],
+        settings,
+        item_override=item_override,
+        verify_deny_list=True,
+    )
     covariates = build_covariates(frames[_PRODUCTION_CODE], frames[_PESTICIDE_CODE])
     result = evaluate(panel, settings, covariates=covariates, model_names=model_names)
 

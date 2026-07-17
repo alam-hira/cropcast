@@ -61,6 +61,18 @@ class CompletenessError(CropCastError):
     """
 
 
+class DenyListInvariantError(CropCastError):
+    """FAOSTAT's area structure no longer matches what the non-country deny-list assumes.
+
+    Raised by ``panel.py`` on the real fetch path when either (a) a denied Area Code has
+    left the snapshot, or (b) the "China" (351) roll-up no longer equals the sum of its four
+    reporting economies. The deny-list is a fixed list of area codes proven complete against
+    one snapshot; both conditions mean FAOSTAT restructured its areas, so that proof — and
+    possibly the list — no longer holds and a nested aggregate could be scoring as a country.
+    The build stops rather than publish a per-country claim it can no longer support.
+    """
+
+
 class DegenerateEvaluationError(CropCastError):
     """Fewer rolling origins are possible than the configured minimum.
 

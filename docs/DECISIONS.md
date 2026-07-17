@@ -7,6 +7,64 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-17 — A *targeted* deny-list invariant, not a general nested-aggregate search (audit AF4)
+
+**Context.** The deny-list below is proven complete — but only for the 2026-07-15 snapshot
+(SHA `0598c7ac…`). The audit (`docs/AUDIT_FIXES.md`, A1) established that by an exact MILP
+search over all 215 sub-5000 areas, and its own conclusion is that the proof is
+*snapshot-specific*. FAOSTAT revises its area list, so a future `cropcast fetch` could add a
+14th nested aggregate that would silently score as a country — the recurring maintenance risk
+both reviews flag and the README already discloses. AF4 left the guard as an open decision.
+
+**Decision.** Implement the **targeted** invariant the audit recommended, and explicitly not
+the general one. On every real build, assert (a) every denied Area Code is still present in
+the snapshot, and (b) the one known roll-up identity, `351 == 41 + 96 + 128 + 214`, still
+holds within a relative tolerance of 1e-6, across every year 351 reports. Either failure
+raises the new `DenyListInvariantError`, naming the check and the codes involved.
+
+**Why not the general "does any area equal the sum of the others" guard.** That question is
+subset-sum. The exact form is the audit's MILP over 215 areas — minutes per run, far too slow
+for every build — and the affordable alternative is an approximation that would *look* like a
+completeness guarantee without being one. This project's whole thesis is that a check must
+mean what it appears to mean, so a guard that quietly downgrades "no nested aggregate exists"
+to "none was noticed" is worse than no guard at all. The targeted pair costs nothing
+measurable, guards the **actual trigger** for a new nested aggregate (FAOSTAT restructuring
+its areas), and promises exactly what it checks and no more. The README's disclosure of the
+residual risk therefore stands unchanged — this narrows the risk, it does not retire it.
+
+**Judgement call — the invariant is opt-in, and the real path opts in.** `build_panel` takes
+`verify_deny_list` (default off); `cli.cmd_run` passes `True`. The synthetic fixtures are a
+handful of invented areas, not FAOSTAT's real list, so holding them to the real snapshot's
+structure would assert nothing about FAOSTAT and would only couple the unit tests to it. The
+alternative — auto-detecting "this is the real snapshot" by, say, an area count threshold —
+is precisely the kind of approximate guess this entry rejects everywhere else.
+
+**Judgement call — two skip guards, and the residual they leave.** The check skips when there
+is no `area_code` column, and when the data carries *none* of the denied codes (the CLI's
+synthetic fixtures have that shape). Both mean the deny-list never applied, so it cannot have
+been violated; firing there would report a FAOSTAT "restructure" for data that never had
+FAOSTAT's structure. The honest residual: a snapshot in which *every* denied code vanished at
+once also skips. That is a wholesale replacement of FAO's area coding rather than the
+incremental drift this guards, and claiming to catch it would be the same false promise.
+
+**Judgement call — the invariant runs before the year clip.** It asks what the *snapshot*
+contains, and the dissolved states legitimately stop reporting decades before the snapshot
+ends (USSR: 1991). Run after the clip, a perfectly sound `CROPCAST_YEAR_MIN=2010` build would
+report a restructure. Pinned by `test_deny_list_invariant_checks_the_unclipped_snapshot`.
+
+**Verified.** The invariant passes on the real cached snapshot, and the panel is byte-for-byte
+the same as the committed report: 198 included / 202 considered / 4 excluded / 68 aggregates /
+13 nested-dissolved / 11,427 valid / 0 missing / 123 nonpositive. No result moved, so
+`reports/` was not regenerated.
+
+**Where.** `src/cropcast/panel.py` (`_verify_deny_list_invariant`, `_verify_china_rollup`,
+`_CHINA_ROLLUP_CODE`, `_CHINA_PART_CODES`, `_ROLLUP_REL_TOLERANCE`, `_as_area_code`),
+`src/cropcast/exceptions.py` (`DenyListInvariantError`), `src/cropcast/cli.py` (`cmd_run`);
+regression tests in `tests/test_panel.py` (`test_deny_list_invariant_*`), written and observed
+failing (`DID NOT RAISE`) before the implementation.
+
+---
+
 ## 2026-07-17 — Exclude nested roll-ups and dissolved states (logic review)
 
 **Context.** The 2026-07-15 decision below excluded FAOSTAT areas with Area Code >= 5000

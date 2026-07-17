@@ -22,11 +22,14 @@ from cropcast.config import Settings
 from cropcast.exceptions import (
     AggregateItemNotFoundError,
     CompletenessError,
+    DenyListInvariantError,
     ReconciliationError,
     SchemaValidationError,
 )
 from cropcast.load import load_domain
 from cropcast.panel import (
+    _CHINA_ROLLUP_CODE,
+    _NON_COUNTRY_AREA_CODES,
     Panel,
     PanelReport,
     _is_aggregate_area_code,
@@ -174,6 +177,143 @@ def test_noncountry_filter_survives_zero_padded_area_codes(tmp_path: Path) -> No
     panel = build_panel(load_domain(zip_path, "TCL"), Settings())
     assert "China" not in panel.countries
     assert panel.report.noncountry_areas_excluded == 1
+
+
+# --- deny-list invariant (audit AF4, 2026-07-17) --------------------------------------
+#
+# The deny-list is proven complete for the 2026-07-15 snapshot and for nothing else. These
+# tests pin the targeted invariant that guards the actual future trigger — FAOSTAT
+# restructuring its area list — rather than a general "is any area the sum of others" search
+# (subset-sum; see docs/DECISIONS.md 2026-07-17).
+
+
+def _invariant_rows(
+    *,
+    drop_code: int | None = None,
+    rollup_offset: float = 0.0,
+) -> list[dict[str, str]]:
+    """Rows shaped like the real snapshot's area structure.
+
+    Every denied code is present, and area 351 is exactly the sum of its four reporting
+    economies — the two facts the invariant asserts. ``drop_code`` removes one denied area
+    (a FAOSTAT restructure); ``rollup_offset`` breaks the 351 identity.
+    """
+    years = range(2000, 2016)
+    # Mirrors the real snapshot's shape: the dissolved states stop reporting long before the
+    # snapshot ends (USSR's series stops in 1991), while the roll-ups run to the last year.
+    dissolved = {15, 51, 62, 186, 206, 228, 248}
+    parts = {41: 40.0, 96: 20.0, 128: 10.0, 214: 30.0}
+    rows = _rows_for("Realland", "1", [(y, 100.0) for y in years])
+    for code, value in parts.items():
+        rows += _rows_for(f"China part {code}", str(code), [(y, value) for y in years])
+    rollup = sum(parts.values()) + rollup_offset
+    for code in _NON_COUNTRY_AREA_CODES:
+        if code == drop_code:
+            continue
+        value = rollup if code == _CHINA_ROLLUP_CODE else 7.0
+        span = range(2000, 2006) if code in dissolved else years
+        rows += _rows_for(f"Denied area {code}", str(code), [(y, value) for y in span])
+    return rows
+
+
+def _invariant_panel(tmp_path: Path, **kwargs: object) -> Panel:
+    zip_path = synthetic.write_zip(tmp_path / "tcl.zip", _invariant_rows(**kwargs))  # type: ignore[arg-type]
+    return build_panel(load_domain(zip_path, "TCL"), Settings(), verify_deny_list=True)
+
+
+def test_deny_list_invariant_passes_on_an_intact_area_structure(tmp_path: Path) -> None:
+    """Positive control: an intact structure must build normally, invariant enabled."""
+    panel = _invariant_panel(tmp_path)
+    assert "Denied area 351" not in panel.countries  # still filtered, as before
+    assert panel.report.noncountry_areas_excluded == len(_NON_COUNTRY_AREA_CODES)
+
+
+def test_deny_list_invariant_fires_when_a_denied_code_leaves_the_snapshot(
+    tmp_path: Path,
+) -> None:
+    """Branch (a): a denied code that is no longer in the snapshot means FAO restructured.
+
+    The deny-list would then be filtering nothing under that code, and a renamed/renumbered
+    area could be a nested aggregate scoring as a country. Fail loud naming the code.
+    """
+    with pytest.raises(DenyListInvariantError, match=r"228"):
+        _invariant_panel(tmp_path, drop_code=228)
+
+
+def test_deny_list_invariant_fires_when_the_china_rollup_identity_breaks(
+    tmp_path: Path,
+) -> None:
+    """Branch (b): 351 no longer equals 41 + 96 + 128 + 214, so the area tree moved.
+
+    The identity is the one roll-up the audit proved by MILP over the real snapshot. If it
+    stops holding, the membership of the roll-up changed and the deny-list's rationale — and
+    possibly its completeness — no longer applies.
+    """
+    with pytest.raises(DenyListInvariantError, match=r"351"):
+        _invariant_panel(tmp_path, rollup_offset=5.0)
+
+
+def test_deny_list_invariant_skips_a_fixture_without_an_area_code_column(
+    tmp_path: Path,
+) -> None:
+    """A minimal frame carries no area codes, so there is nothing to verify: skip cleanly.
+
+    Matches `_split_off_non_countries`, which is likewise a no-op without the column — the
+    deny-list cannot be violated where it never applied.
+    """
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])
+    minimal = ["Area", "Item", "Element", "Year", "Unit", "Value"]
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows, columns=minimal), "TCL")
+    panel = build_panel(frame, Settings(), verify_deny_list=True)  # must not raise
+    assert panel.countries == ["Alpha"]
+
+
+def test_deny_list_invariant_skips_data_carrying_none_of_the_denied_codes(
+    tmp_path: Path,
+) -> None:
+    """Area codes, but none of FAOSTAT's denied ones: not FAO's area list, so nothing to check.
+
+    This is the shape the CLI's synthetic fixtures have. Firing here would report a FAOSTAT
+    "restructure" for data that never had FAOSTAT's structure in the first place.
+    """
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])
+    rows += _rows_for("World", "5000", [(y, 100.0) for y in range(2000, 2016)])
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    panel = build_panel(frame, Settings(), verify_deny_list=True)  # must not raise
+    assert panel.countries == ["Alpha"]
+
+
+def test_deny_list_invariant_is_off_by_default(tmp_path: Path) -> None:
+    """The synthetic fixtures are not the real snapshot, so they must not be held to it.
+
+    The invariant is opt-in and the real fetch path (`cli.cmd_run`) opts in; a fixture with a
+    deliberately partial area set still builds.
+    """
+    panel = build_panel(
+        load_domain(synthetic.write_zip(tmp_path / "tcl.zip", _nested_rows()), "TCL"), Settings()
+    )
+    assert panel.report.noncountry_areas_excluded == 2  # only 351 and 228 exist here
+
+
+def test_deny_list_invariant_tolerates_float_noise_in_the_rollup(tmp_path: Path) -> None:
+    """FAO's own arithmetic leaves ~4e-10 relative noise on the identity; that is not a break."""
+    panel = _invariant_panel(tmp_path, rollup_offset=100.0 * 1e-9)
+    assert panel.report.noncountry_areas_excluded == len(_NON_COUNTRY_AREA_CODES)
+
+
+def test_deny_list_invariant_checks_the_unclipped_snapshot(tmp_path: Path) -> None:
+    """A year clip must not make the invariant cry restructure.
+
+    The dissolved states legitimately stop reporting decades ago, so a clipped window holds
+    no rows for them. The invariant asks about the *snapshot's* area set, so it runs before
+    the clip — otherwise `CROPCAST_YEAR_MIN=2010` would fail a perfectly sound build.
+    """
+    rows = _invariant_rows()
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    panel = build_panel(
+        frame, Settings(min_valid_years=4, year_min=2010), verify_deny_list=True
+    )  # must not raise
+    assert panel.report.year_min == 2010
 
 
 def test_reconciliation_error_when_counts_do_not_balance() -> None:
