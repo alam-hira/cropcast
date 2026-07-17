@@ -14,7 +14,8 @@ ethos:
   aggregates, and dissolved states (USSR, Czechoslovakia, ...) — so the analysis is genuinely
   per-country and no economy is double-counted. Both filters are counted; see docs/DECISIONS.md.
 * **Window clip.** ``settings.year_min`` / ``settings.year_max`` (either optional) clip the
-  panel to an inclusive year range before any counting; ``None`` uses the whole snapshot.
+  panel to an inclusive year range before any counting; ``None`` uses the whole snapshot. A
+  window that selects nothing raises :class:`CompletenessError` naming the window.
 * **Validity.** An observation is valid iff its value exists and is > 0 (log-growth is
   undefined at zero; zero/negative values are excluded and counted, never patched).
 * **Completeness gate.** A country enters the panel iff it has at least
@@ -25,7 +26,7 @@ ethos:
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 import pandas as pd
@@ -201,6 +202,16 @@ def build_panel(
         selected = selected[selected["year"] >= settings.year_min]
     if settings.year_max is not None:
         selected = selected[selected["year"] <= settings.year_max]
+    if selected.empty:
+        # A window outside the snapshot selects nothing. Fail loud here, naming the window:
+        # every count below would otherwise be computed on an empty frame, and the run would
+        # die further down with an opaque pandas error instead of a diagnosable one.
+        low = settings.year_min if settings.year_min is not None else "snapshot start"
+        high = settings.year_max if settings.year_max is not None else "snapshot end"
+        raise CompletenessError(
+            f"no {TARGET_ELEMENT} observations of item {item!r} fall inside the requested "
+            f"year window [{low}, {high}]; there is nothing to build a panel from"
+        )
     if bool(selected.duplicated(["area", "year"]).any()):
         dup = selected[selected.duplicated(["area", "year"], keep=False)].iloc[0]
         raise SchemaValidationError(
@@ -274,7 +285,7 @@ def _split_off_aggregates(selected: pd.DataFrame) -> tuple[pd.DataFrame, int, in
     """Return (country rows, #aggregate observations, #distinct aggregate areas)."""
     if "area_code" not in selected.columns:
         return selected, 0, 0
-    is_aggregate = selected["area_code"].map(_is_aggregate_area_code)
+    is_aggregate = _bool_mask(selected["area_code"], _is_aggregate_area_code)
     aggregates = selected[is_aggregate]
     countries = selected[~is_aggregate]
     return countries, len(aggregates), int(aggregates["area"].astype("object").nunique())
@@ -297,10 +308,21 @@ def _split_off_non_countries(selected: pd.DataFrame) -> tuple[pd.DataFrame, int,
     """
     if "area_code" not in selected.columns:
         return selected, 0, 0
-    is_non_country = selected["area_code"].map(_is_non_country_area_code)
+    is_non_country = _bool_mask(selected["area_code"], _is_non_country_area_code)
     non_countries = selected[is_non_country]
     countries = selected[~is_non_country]
     return countries, len(non_countries), int(non_countries["area"].astype("object").nunique())
+
+
+def _bool_mask(codes: pd.Series, predicate: Callable[[object], bool]) -> pd.Series:
+    """Map ``predicate`` over ``codes``, returning a genuinely boolean mask.
+
+    The ``astype(bool)`` matters: ``Series.map`` over an *empty* column returns an empty
+    Series of dtype ``object``, and ``frame[non_bool_series]`` is column selection, not row
+    filtering — so an empty selection would come back as a frame with no columns at all and
+    every later ``frame["area"]`` would raise a bare ``KeyError``.
+    """
+    return codes.map(predicate).astype(bool)
 
 
 def _is_non_country_area_code(code: object) -> bool:

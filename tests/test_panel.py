@@ -31,6 +31,8 @@ from cropcast.panel import (
     PanelReport,
     _is_aggregate_area_code,
     _is_non_country_area_code,
+    _split_off_aggregates,
+    _split_off_non_countries,
     build_panel,
     discover_aggregate_item,
 )
@@ -252,6 +254,48 @@ def test_year_window_open_ended_clip(tmp_path: Path) -> None:
     panel = build_panel(frame, Settings(min_valid_years=4, year_min=2010))
     assert (panel.report.year_min, panel.report.year_max) == (2010, 2015)
     assert panel.report.total_observations == 6  # 2010..2015 inclusive
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "label"),
+    [
+        ({"year_min": 3000}, "year_min past the end of the data"),
+        ({"year_max": 1900}, "year_max before the start of the data"),
+        ({"year_min": 2025, "year_max": 2030}, "window entirely outside the snapshot"),
+    ],
+)
+def test_year_window_that_selects_nothing_fails_loud(
+    tmp_path: Path, kwargs: dict[str, int], label: str
+) -> None:
+    """A clip that selects no rows must raise CompletenessError, not an opaque KeyError.
+
+    `year_min`/`year_max` are user-facing (``CROPCAST_YEAR_MIN`` / ``CROPCAST_YEAR_MAX``), so a
+    window outside the snapshot is reachable by a plain typo. The documented contract is the
+    ordinary fail-loud path — "no country meets the gate" — and the error must name the window
+    so the cause is obvious. Regression: applying the clip made the empty frame reachable, and
+    the area split then raised `KeyError: 'area'` from inside pandas instead.
+    """
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    with pytest.raises(CompletenessError, match="year window"):
+        build_panel(frame, Settings(min_valid_years=4, **kwargs))
+
+
+def test_empty_area_split_keeps_its_columns(tmp_path: Path) -> None:
+    """The area splits must stay column-preserving on an empty frame.
+
+    `.map()` over an empty column yields a non-boolean empty Series, and `frame[series]` then
+    means *column selection*, silently returning a frame with no columns at all. Both splits
+    coerce to bool so an empty selection stays an empty frame with its schema intact.
+    """
+    rows = _rows_for("Alpha", "1", [(y, 100.0) for y in range(2000, 2016)])
+    frame = load_domain(synthetic.write_zip(tmp_path / "tcl.zip", rows), "TCL")
+    empty = frame.iloc[:0]
+    for split in (_split_off_aggregates, _split_off_non_countries):
+        kept, n_obs, n_areas = split(empty)
+        assert (n_obs, n_areas) == (0, 0)
+        assert "area" in kept.columns  # not silently reduced to a zero-column frame
+        assert len(kept) == 0
 
 
 # --- discover_aggregate_item ----------------------------------------------------------
