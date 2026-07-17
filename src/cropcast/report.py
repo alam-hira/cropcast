@@ -203,6 +203,16 @@ def _reconciliation_table(ordered: list[ModelResult]) -> list[str]:
     return lines
 
 
+def _csv_attribution_header(context: ReportContext) -> list[str]:
+    """FAO's mandated citation lines, `#`-commented, for the top of the per-country CSV."""
+    lines = [
+        "# CropCast per-country scores. Derived from FAOSTAT data, used under CC BY 4.0.\n",
+        "# FAO does not endorse this analysis. Source citations (FAO's mandated format):\n",
+    ]
+    lines.extend(f"#   {line}\n" for line in context.attributions)
+    return lines
+
+
 def _attribution_section(context: ReportContext) -> list[str]:
     lines = ["## Data attribution (FAOSTAT, CC BY 4.0)", ""]
     for line in context.attributions:
@@ -215,15 +225,32 @@ def _files_section() -> list[str]:
     return [
         "## Files",
         "",
-        f"- Per-country scores: `{_COUNTRY_CSV}`",
+        f"- Per-country scores: `{_COUNTRY_CSV}` (FAO attribution in `#` comment lines at the "
+        'top — read with e.g. `pandas.read_csv(..., comment="#")`)',
         f"- Charts: `{_CHART_MEDIAN}`, `{_CHART_BY_YEAR}`",
         "",
     ]
 
 
-def build_country_csv(result: EvaluationResult) -> str:
-    """Render the full per-country scores as a deterministic CSV string."""
+def _chart_credit(context: ReportContext) -> str:
+    """One-line FAO credit stamped onto each chart.
+
+    The charts travel on their own — embedded in a README, pasted into slides — so they
+    carry the source and licence themselves rather than relying on a neighbouring file.
+    """
+    return f"Data: FAOSTAT (accessed {context.access_date}). Licence: CC-BY-4.0. Chart: CropCast."
+
+
+def build_country_csv(result: EvaluationResult, context: ReportContext) -> str:
+    """Render the full per-country scores as a deterministic CSV string.
+
+    The file opens with `#` comment lines carrying FAO's mandated citation: this CSV is a
+    derived work of CC BY 4.0 data and is committed (and read) as a standalone file, so the
+    attribution travels with it rather than living only in a sibling document.
+    """
     buffer = io.StringIO(newline="")
+    for line in _csv_attribution_header(context):
+        buffer.write(line)
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(["feature_set", "horizon", "model", "area", "rel_mae", "n_pairs"])
     for r in sorted(result.results, key=_sort_key):
@@ -273,6 +300,7 @@ def write_charts(result: EvaluationResult, out_dir: Path, context: ReportContext
     ax.set_title(f"Median RelMAE by horizon ({feature_set} features)")
     ax.legend()
     fig.tight_layout()
+    _stamp_credit(fig, context)
     fig.savefig(median_path, dpi=120)
     plt.close(fig)
 
@@ -291,10 +319,19 @@ def write_charts(result: EvaluationResult, out_dir: Path, context: ReportContext
     ax.set_xlabel("Target year")
     ax.set_ylabel("Pooled RelMAE vs persistence")
     fig.tight_layout()
+    _stamp_credit(fig, context)
     fig.savefig(year_path, dpi=120)
     plt.close(fig)
 
     return [median_path, year_path]
+
+
+def _stamp_credit(fig: object, context: ReportContext) -> None:
+    """Add the FAO source/licence credit as a footer, and make room for it."""
+    fig.subplots_adjust(bottom=0.18)  # type: ignore[attr-defined]
+    fig.text(  # type: ignore[attr-defined]
+        0.01, 0.01, _chart_credit(context), fontsize=6, color="#555555", ha="left", va="bottom"
+    )
 
 
 def write_report(
@@ -309,6 +346,6 @@ def write_report(
     markdown_path = out_dir / _RESULTS_MD
     markdown_path.write_text(render_markdown(result, context), encoding="utf-8")
     csv_path = out_dir / _COUNTRY_CSV
-    csv_path.write_text(build_country_csv(result), encoding="utf-8")
+    csv_path.write_text(build_country_csv(result, context), encoding="utf-8")
     chart_paths = write_charts(result, out_dir, context) if charts else []
     return ReportArtifacts(markdown=markdown_path, country_csv=csv_path, charts=chart_paths)

@@ -62,6 +62,6 @@ Every constructed test pair is accounted for: constructed = evaluated + exclusio
 
 ## Files
 
-- Per-country scores: `results_by_country.csv`
+- Per-country scores: `results_by_country.csv` (FAO attribution in `#` comment lines at the top — read with e.g. `pandas.read_csv(..., comment="#")`)
 - Charts: `median_relmae_by_horizon.png`, `pooled_relmae_by_year.png`
 

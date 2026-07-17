@@ -1,3 +1,7 @@
+# CropCast per-country scores. Derived from FAOSTAT data, used under CC BY 4.0.
+# FAO does not endorse this analysis. Source citations (FAO's mandated format):
+#   FAO. 2025. FAOSTAT: Trade: Crops and livestock products. Accessed on 15 July 2026. https://example/tcl.zip Licence: CC-BY-4.0.
+#   FAO. 2026. FAOSTAT: Production: Production Indices. Accessed on 15 July 2026. https://example/qi.zip Licence: CC-BY-4.0.
 feature_set,horizon,model,area,rel_mae,n_pairs
 AR,1,persistence,Alphaland,1.000000,5
 AR,1,persistence,Betamar,1.000000,5

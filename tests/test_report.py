@@ -88,7 +88,23 @@ def test_markdown_matches_golden_byte_for_byte() -> None:
 def test_country_csv_matches_golden_byte_for_byte() -> None:
     result, context = _golden_fixture()
     expected = (GOLDEN / "results_by_country.csv").read_text(encoding="utf-8")
-    assert build_country_csv(result) == expected
+    assert build_country_csv(result, context) == expected
+
+
+def test_country_csv_carries_fao_attribution() -> None:
+    """The CSV is a committed, standalone derived work of CC BY 4.0 data — it must credit FAO.
+
+    Regression test for the logic review: the CSV previously shipped with a bare header row
+    and no source or licence anywhere in the file.
+    """
+    result, context = _golden_fixture()
+    csv_text = build_country_csv(result, context)
+    header = [line for line in csv_text.splitlines() if line.startswith("#")]
+    assert any("CC BY 4.0" in line for line in header)
+    assert all(f"#   {a}" in csv_text for a in context.attributions)  # FAO's mandated format
+    # The data itself is still parseable, and the comments sit above the real header row.
+    body = [line for line in csv_text.splitlines() if not line.startswith("#")]
+    assert body[0] == "feature_set,horizon,model,area,rel_mae,n_pairs"
 
 
 def test_write_report_creates_all_files(tmp_path: Path) -> None:
