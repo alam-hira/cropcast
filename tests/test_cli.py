@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import locale
 from pathlib import Path
 from typing import Any
 
@@ -9,9 +10,11 @@ import pytest
 
 import synthetic
 from cropcast import fetch
-from cropcast.cli import cmd_fetch, cmd_report, cmd_run, main
+from cropcast.cli import _build_context, cmd_fetch, cmd_report, cmd_run, main
 from cropcast.config import Settings
 from cropcast.exceptions import CropCastError, DataFetchError
+from cropcast.fetch import DomainArtifact
+from cropcast.panel import PanelReport
 
 _YEARS = range(2000, 2016)  # 16 years -> passes the default 12-year completeness gate
 
@@ -173,3 +176,67 @@ def test_main_run_with_default_models_and_item_override(
     monkeypatch.setenv("CROPCAST_HORIZONS", "1")
     assert main(["fetch"]) == 0
     assert main(["run", "--item", "Agricultural Products, Total"]) == 0
+
+
+def _set_first_available_locale(candidates: tuple[str, ...]) -> str | None:
+    """Set LC_TIME to the first working locale in ``candidates``; return it, or None."""
+    for candidate in candidates:
+        try:
+            locale.setlocale(locale.LC_TIME, candidate)
+            return candidate
+        except locale.Error:
+            continue
+    return None
+
+
+def _stub_panel() -> PanelReport:
+    """A structurally-valid PanelReport for tests that only pass it through untouched."""
+    return PanelReport(
+        item="Agricultural Products, Total",
+        year_min=2000,
+        year_max=2015,
+        min_valid_years=12,
+        total_observations=0,
+        aggregate_areas_excluded=0,
+        aggregate_observations_excluded=0,
+        noncountry_areas_excluded=0,
+        noncountry_observations_excluded=0,
+        countries_considered=0,
+        countries_included=0,
+        countries_excluded_insufficient=0,
+        missing_value_observations=0,
+        nonpositive_value_observations=0,
+        valid_observations_in_panel=0,
+        valid_observations_excluded_by_gate=0,
+        excluded_country_valid_years={},
+    )
+
+
+def test_fao_citation_month_is_english_under_foreign_locale() -> None:
+    """The FAO citation access-date must render an English month whatever the runner's locale.
+
+    ``strftime("%B")`` honours ``LC_TIME``: on a French CI machine it emits "juillet" and
+    breaks FAO's mandated English citation format. This drives the real citation-building
+    path (``_build_context``) under a French locale and asserts the month stays English.
+    """
+    original = locale.setlocale(locale.LC_TIME)
+    try:
+        french = _set_first_available_locale(("fr_FR", "fr_FR.UTF-8", "French_France"))
+        if french is None:
+            pytest.skip("no French LC_TIME locale available on this machine")
+        artifact = DomainArtifact(
+            code="QI",
+            name="Production: Production Indices",
+            url="https://example.org/qi.zip",
+            path=Path("qi.zip"),
+            sha256="0" * 64,
+            size_bytes=1,
+            fetched_at="2026-07-15",
+        )
+        context = _build_context(Settings(), _stub_panel(), {"QI": artifact})
+    finally:
+        locale.setlocale(locale.LC_TIME, original)
+
+    assert context.access_date == "15 July 2026"  # English, never "15 juillet 2026"
+    assert all("15 July 2026" in attribution for attribution in context.attributions)
+    assert all("juillet" not in attribution for attribution in context.attributions)

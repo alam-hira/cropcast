@@ -47,6 +47,25 @@ _PESTICIDE_CODE = "RP"
 # only for the FAO-mandated citation year. Re-verify if the cache is refreshed much later.
 _SOURCE_UPDATE_YEARS = {"TCL": "2025", "QI": "2026", "RP": "2025"}
 
+# English month names for the citation access-date. We deliberately do NOT use
+# strftime("%B"): that honours the runner's LC_TIME locale, so a French CI machine would
+# emit e.g. "15 juillet 2026" and break FAO's mandated English citation format. Looking the
+# name up keeps the date English on every machine.
+_MONTHS = (
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+)
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the ``cropcast`` console script."""
@@ -137,11 +156,21 @@ def cmd_report(settings: Settings, out_dir: Path) -> int:
 # --- run-state serialization (plain JSON, inspectable, no pickle) ----------------------
 
 
+def _format_access_date(access_iso: str) -> str:
+    """Render an ISO ``YYYY-MM-DD`` date as ``DD Month YYYY`` with an English month name.
+
+    Uses :data:`_MONTHS` rather than ``strftime("%B")`` so the FAO citation stays in English
+    regardless of the runner's locale (see the note on ``_MONTHS``).
+    """
+    day = datetime.strptime(access_iso, "%Y-%m-%d")
+    return f"{day.day:02d} {_MONTHS[day.month - 1]} {day.year}"
+
+
 def _build_context(
     settings: Settings, panel: PanelReport, artifacts: dict[str, DomainArtifact]
 ) -> ReportContext:
     access_iso = max(a.fetched_at for a in artifacts.values())
-    access_date = datetime.strptime(access_iso, "%Y-%m-%d").replace(tzinfo=UTC).strftime("%d %B %Y")
+    access_date = _format_access_date(access_iso)
     attributions = [
         f"FAO. {_SOURCE_UPDATE_YEARS.get(d.code, '')}. FAOSTAT: {d.name}. "
         f"Accessed on {access_date}. {d.bulk_url} Licence: CC-BY-4.0."
