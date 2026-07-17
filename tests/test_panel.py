@@ -30,6 +30,7 @@ from cropcast.panel import (
     Panel,
     PanelReport,
     _is_aggregate_area_code,
+    _is_non_country_area_code,
     build_panel,
     discover_aggregate_item,
 )
@@ -108,6 +109,71 @@ def test_reconciliation_holds(tmp_path: Path) -> None:
     panel.report.check()  # must not raise
 
 
+# --- nested roll-ups and dissolved states (logic review, 2026-07-17) ------------------
+#
+# The >= 5000 rule alone is not enough to make the panel per-country: FAOSTAT nests the
+# "China" roll-up (351) above its four reporting economies, and keeps dissolved states
+# (USSR, ...) as ordinary sub-5000 areas. Verified against the real 2026-07-15 TCL
+# snapshot: area 351's value equals mainland + Taiwan + Hong Kong + Macao in all 64 years,
+# so keeping it double-counts those economies in the pooled model and the per-country
+# metrics. This fixture mirrors that exact shape.
+
+
+def _nested_rows() -> list[dict[str, str]]:
+    years = range(2000, 2016)  # 16 years, comfortably over the 12-year gate
+    rows: list[dict[str, str]] = []
+    rows += _rows_for("Realland", "1", [(y, 100.0) for y in years])
+    # The four China reporting economies — genuine, and must be KEPT.
+    rows += _rows_for("China, mainland", "41", [(y, 40.0) for y in years])
+    rows += _rows_for("China, Taiwan Province of", "214", [(y, 30.0) for y in years])
+    rows += _rows_for("China, Hong Kong SAR", "96", [(y, 20.0) for y in years])
+    rows += _rows_for("China, Macao SAR", "128", [(y, 10.0) for y in years])
+    # The roll-up: exactly the sum of the four above, as in the real snapshot. Must be DROPPED.
+    rows += _rows_for("China", "351", [(y, 100.0) for y in years])
+    # A dissolved state that no longer exists. Must be DROPPED.
+    rows += _rows_for("USSR", "228", [(y, 500.0) for y in years])
+    return rows
+
+
+def test_nested_rollup_and_dissolved_areas_are_excluded_and_counted(tmp_path: Path) -> None:
+    """The China roll-up and dissolved states must not reach a 'per-country' panel."""
+    zip_path = synthetic.write_zip(tmp_path / "tcl.zip", _nested_rows())
+    panel = build_panel(load_domain(zip_path, "TCL"), Settings())
+    r = panel.report
+
+    # The roll-up and the dissolved state are gone; the four real economies remain.
+    assert "China" not in panel.countries  # the 351 roll-up (double-counts its parts)
+    assert "USSR" not in panel.countries
+    assert panel.countries == [
+        "China, Hong Kong SAR",
+        "China, Macao SAR",
+        "China, Taiwan Province of",
+        "China, mainland",
+        "Realland",
+    ]
+    # Excluded *and counted* — never silently dropped.
+    assert r.noncountry_areas_excluded == 2  # China (351), USSR (228)
+    assert r.noncountry_observations_excluded == 32  # 2 areas x 16 years
+    assert r.countries_considered == 5
+    assert r.countries_included == 5
+    r.check()  # every observation still reconciles
+
+
+def test_noncountry_filter_survives_zero_padded_area_codes(tmp_path: Path) -> None:
+    """A padded code must still match: the filter parses to int, it does not string-compare.
+
+    A raw string comparison would silently stop excluding the roll-up if FAOSTAT changed the
+    code formatting — re-contaminating the panel without failing loud.
+    """
+    years = range(2000, 2016)
+    rows = _rows_for("Realland", "1", [(y, 100.0) for y in years])
+    rows += _rows_for("China", "0351", [(y, 100.0) for y in years])  # zero-padded
+    zip_path = synthetic.write_zip(tmp_path / "t.zip", rows)
+    panel = build_panel(load_domain(zip_path, "TCL"), Settings())
+    assert "China" not in panel.countries
+    assert panel.report.noncountry_areas_excluded == 1
+
+
 def test_reconciliation_error_when_counts_do_not_balance() -> None:
     bad = PanelReport(
         item=AGG,
@@ -117,6 +183,8 @@ def test_reconciliation_error_when_counts_do_not_balance() -> None:
         total_observations=100,
         aggregate_areas_excluded=0,
         aggregate_observations_excluded=0,
+        noncountry_areas_excluded=0,
+        noncountry_observations_excluded=0,
         countries_considered=1,
         countries_included=1,
         countries_excluded_insufficient=0,
@@ -223,3 +291,15 @@ def test_is_aggregate_area_code_guard() -> None:
     # Non-numeric or missing codes are treated as "not an aggregate" (kept as a country).
     assert _is_aggregate_area_code("not-a-number") is False
     assert _is_aggregate_area_code(None) is False
+
+
+def test_is_non_country_area_code_guard() -> None:
+    assert _is_non_country_area_code("351") is True  # the China roll-up
+    assert _is_non_country_area_code("0351") is True  # parsed as an int, so padding is fine
+    assert _is_non_country_area_code(" 228 ") is True  # USSR, whitespace-padded
+    assert _is_non_country_area_code("41") is False  # China, mainland — a real economy, kept
+    assert _is_non_country_area_code("1") is False
+    # Non-numeric or missing codes are treated as "not a known non-country" (kept), matching
+    # _is_aggregate_area_code's behaviour rather than guessing.
+    assert _is_non_country_area_code("not-a-number") is False
+    assert _is_non_country_area_code(None) is False

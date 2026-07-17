@@ -9,7 +9,10 @@ ethos:
   raise :class:`AggregateItemNotFoundError` rather than summing per-item rows (that unit-
   incompatible summing was a real failure of the 2024 project).
 * **Per-country only.** FAOSTAT regional/economic-group areas (Area Code >= 5000) are
-  excluded and counted, so the analysis is genuinely per-country — see docs/DECISIONS.md.
+  excluded and counted. So are the nested/dissolved areas that sit *below* that cut — the
+  "China" roll-up of its four reporting economies, the "(excluding intra-trade)" derived
+  aggregates, and dissolved states (USSR, Czechoslovakia, ...) — so the analysis is genuinely
+  per-country and no economy is double-counted. Both filters are counted; see docs/DECISIONS.md.
 * **Window clip.** ``settings.year_min`` / ``settings.year_max`` (either optional) clip the
   panel to an inclusive year range before any counting; ``None`` uses the whole snapshot.
 * **Validity.** An observation is valid iff its value exists and is > 0 (log-growth is
@@ -43,6 +46,30 @@ TARGET_ELEMENT = "Export value"
 #: Area Code at or above which a FAOSTAT area is a regional/group aggregate, not a country.
 AGGREGATE_AREA_CODE_MIN = 5000
 
+#: FAOSTAT areas that sit *below* the 5000 aggregate cut but are still **not** individual
+#: countries: within-country roll-ups and dissolved/former states. The >= 5000 rule alone
+#: leaves these in a "per-country" panel, where they double-count (e.g. "China" is the sum of
+#: mainland + Taiwan + Hong Kong + Macao, all four of which are also present) or resurrect a
+#: state that no longer exists. Keyed by FAOSTAT Area Code (stable); the reason is for the
+#: reader. Verified against the 2026-07-15 TCL snapshot (see docs/DECISIONS.md 2026-07-17).
+#: Note: the four China reporting economies (mainland 41, Taiwan 214, Hong Kong 96, Macao 128)
+#: are genuine separate entities and are deliberately **kept**; only the 351 roll-up is dropped.
+_NON_COUNTRY_AREA_CODES: dict[int, str] = {
+    351: "China — roll-up of mainland + Taiwan + Hong Kong + Macao (its four parts are kept)",
+    265: "China (excluding intra-trade) — derived aggregate, not a country",
+    261: "European Union (12) (excluding intra-trade) — derived aggregate",
+    266: "European Union (15) (excluding intra-trade) — derived aggregate",
+    268: "European Union (25) (excluding intra-trade) — derived aggregate",
+    269: "European Union (27) (excluding Croatia) (excluding intra-trade) — derived aggregate",
+    15: "Belgium-Luxembourg — dissolved 1999 (Belgium and Luxembourg are kept separately)",
+    51: "Czechoslovakia — dissolved 1992 (Czechia and Slovakia are kept separately)",
+    62: "Ethiopia PDR — dissolved 1993 (Ethiopia and Eritrea are kept separately)",
+    186: "Serbia and Montenegro — dissolved 2006 (Serbia and Montenegro kept separately)",
+    206: "Sudan (former) — partitioned 2011 (Sudan and South Sudan are kept separately)",
+    228: "USSR — dissolved 1991 (its successor states are kept separately)",
+    248: "Yugoslav SFR — dissolved 1992 (its successor states are kept separately)",
+}
+
 # Ordered candidate names for the total-agriculture aggregate item, most-preferred first.
 # Matched case-insensitively. Confirmed against real TCL data in step 11: the live aggregate
 # is "Crops and livestock products" (item code 1882) — the domain's own grand total. The
@@ -74,6 +101,9 @@ class PanelReport(BaseModel):
     total_observations: int
     aggregate_areas_excluded: int
     aggregate_observations_excluded: int
+    #: Nested/dissolved non-country areas below the 5000 cut (see _NON_COUNTRY_AREA_CODES).
+    noncountry_areas_excluded: int
+    noncountry_observations_excluded: int
     countries_considered: int
     countries_included: int
     countries_excluded_insufficient: int
@@ -89,6 +119,7 @@ class PanelReport(BaseModel):
         """Raise ReconciliationError unless every observation is accounted for."""
         accounted = (
             self.aggregate_observations_excluded
+            + self.noncountry_observations_excluded
             + self.missing_value_observations
             + self.nonpositive_value_observations
             + self.valid_observations_in_panel
@@ -177,7 +208,12 @@ def build_panel(
         )
     total_observations = len(selected)
 
+    # Two-stage area filter: first the >= 5000 regional/economic-group aggregates, then the
+    # nested/dissolved non-country areas that sit below that cut (China roll-up, dissolved
+    # states, EU excl-intra-trade aggregates). Both are excluded *and counted* so the panel
+    # is genuinely per-country and every observation still reconciles.
     countries, aggregate_obs, aggregate_areas = _split_off_aggregates(selected)
+    countries, noncountry_obs, noncountry_areas = _split_off_non_countries(countries)
 
     value = countries["value"]
     missing_mask = value.isna()
@@ -210,6 +246,8 @@ def build_panel(
         total_observations=total_observations,
         aggregate_areas_excluded=aggregate_areas,
         aggregate_observations_excluded=aggregate_obs,
+        noncountry_areas_excluded=noncountry_areas,
+        noncountry_observations_excluded=noncountry_obs,
         countries_considered=len(valid_years),
         countries_included=len(included),
         countries_excluded_insufficient=len(excluded),
@@ -246,6 +284,35 @@ def _is_aggregate_area_code(code: object) -> bool:
     """True if the FAOSTAT area code denotes a regional/group aggregate (>= 5000)."""
     try:
         return int(str(code)) >= AGGREGATE_AREA_CODE_MIN
+    except (TypeError, ValueError):
+        return False
+
+
+def _split_off_non_countries(selected: pd.DataFrame) -> tuple[pd.DataFrame, int, int]:
+    """Return (true-country rows, #non-country observations, #distinct non-country areas).
+
+    Removes the sub-5000 nested/dissolved non-country areas (`_NON_COUNTRY_AREA_CODES`). If
+    there is no Area Code column (e.g. a minimal fixture) nothing is removed and the counts
+    are 0 — matching the aggregate filter's behaviour.
+    """
+    if "area_code" not in selected.columns:
+        return selected, 0, 0
+    is_non_country = selected["area_code"].map(_is_non_country_area_code)
+    non_countries = selected[is_non_country]
+    countries = selected[~is_non_country]
+    return countries, len(non_countries), int(non_countries["area"].astype("object").nunique())
+
+
+def _is_non_country_area_code(code: object) -> bool:
+    """True if the area code is a sub-5000 roll-up/dissolved state (not an actual country).
+
+    Parses to int first — exactly like :func:`_is_aggregate_area_code` — so a zero-padded or
+    whitespace-padded code (``"0351"``) still matches. A raw string comparison would silently
+    stop filtering if FAOSTAT ever changed the code formatting, which on this path would
+    quietly re-contaminate the panel rather than fail loud.
+    """
+    try:
+        return int(str(code)) in _NON_COUNTRY_AREA_CODES
     except (TypeError, ValueError):
         return False
 

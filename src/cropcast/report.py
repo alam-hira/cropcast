@@ -108,7 +108,8 @@ def render_markdown(result: EvaluationResult, context: ReportContext) -> str:
         f"- Countries in panel: **{panel.countries_included}** "
         f"(of {panel.countries_considered} considered; "
         f"{panel.countries_excluded_insufficient} excluded for < {panel.min_valid_years} valid "
-        f"years, {panel.aggregate_areas_excluded} regional aggregates removed)"
+        f"years, {panel.aggregate_areas_excluded} regional aggregates and "
+        f"{panel.noncountry_areas_excluded} nested/dissolved non-country areas removed)"
     )
     lines.append(
         f"- Valid observations in panel: **{panel.valid_observations_in_panel}** "

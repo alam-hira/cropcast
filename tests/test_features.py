@@ -37,6 +37,8 @@ def _dummy_report() -> PanelReport:
         total_observations=0,
         aggregate_areas_excluded=0,
         aggregate_observations_excluded=0,
+        noncountry_areas_excluded=0,
+        noncountry_observations_excluded=0,
         countries_considered=0,
         countries_included=0,
         countries_excluded_insufficient=0,

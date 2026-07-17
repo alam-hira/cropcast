@@ -37,6 +37,8 @@ def _make_panel(data: dict[str, dict[int, float]], **report_overrides: object) -
         "total_observations": total,
         "aggregate_areas_excluded": 1,
         "aggregate_observations_excluded": 21,
+        "noncountry_areas_excluded": 0,
+        "noncountry_observations_excluded": 0,
         "countries_considered": n + 1,
         "countries_included": n,
         "countries_excluded_insufficient": 1,

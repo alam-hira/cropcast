@@ -6,7 +6,7 @@ _Generated: 2026-07-15T00:00:00Z. FAOSTAT data accessed 15 July 2026._
 
 - Target item: **Agricultural Products, Total**
 - Panel window: **2000–2020**
-- Countries in panel: **2** (of 3 considered; 1 excluded for < 12 valid years, 1 regional aggregates removed)
+- Countries in panel: **2** (of 3 considered; 1 excluded for < 12 valid years, 1 regional aggregates and 0 nested/dissolved non-country areas removed)
 - Valid observations in panel: **42** (excluded: 2 missing, 1 nonpositive)
 
 ## Headline
