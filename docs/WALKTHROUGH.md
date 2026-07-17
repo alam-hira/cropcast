@@ -69,9 +69,12 @@ This turns raw trade rows into the clean panel everything else uses:
    aggregate item*, discovered by name. If FAOSTAT has no such aggregate, the build **halts**
    (`AggregateItemNotFoundError`) rather than summing incompatible per-crop rows — a real
    mistake of the 2024 project.
-2. **Keep only countries.** FAOSTAT mixes in regional and economic-group aggregates ("World",
-   "Africa", "European Union"); these (Area Code ≥ 5000) are removed and counted, so the
-   analysis is genuinely per-country.
+2. **Keep only countries — in two stages.** FAOSTAT mixes in regional and economic-group
+   aggregates ("World", "Africa", "European Union"), which sit at Area Code ≥ 5000. But that
+   rule alone is not enough: FAOSTAT also nests non-countries *below* the cut — the "China"
+   total (which is exactly mainland + Taiwan + Hong Kong + Macao, all four of which are also
+   reported) and dissolved states like the USSR. Both groups are removed and counted
+   separately, so the analysis is genuinely per-country and no economy is counted twice.
 3. **Validity.** An observation is valid only if its value exists and is > 0 (log-growth is
    undefined at zero). Missing and non-positive values are excluded and counted by reason.
 4. **Completeness gate.** A country enters the panel only with at least 12 valid years;

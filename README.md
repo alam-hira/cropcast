@@ -4,10 +4,10 @@ My MSc coursework forecast countries' agricultural export values with a neural n
 scored **R² = −0.30** — worse than guessing the mean — because the pipeline quietly rewrote
 its own test labels, imputed the target it was predicting, and never checked a baseline.
 **CropCast is the rebuild**: FAOSTAT data fetched under CC BY 4.0, leakage-free rolling-origin
-backtesting over **207 countries**, per-country evaluation against naïve baselines in
+backtesting over **198 countries**, per-country evaluation against naïve baselines in
 log-growth space.
 
-**Headline (real numbers, generated 2026-07-15):** the best model — plain **Ridge regression**
+**Headline (real numbers, generated 2026-07-17):** the best model — plain **Ridge regression**
 — beats "copy last year's value" in **71% of countries at a 3-year horizon** (median relative
 MAE **0.81**, i.e. ~19% lower error than persistence). At 1 year, persistence is nearly
 unbeatable. The neural network is *not* the winner — and that honest result is the point.
@@ -27,10 +27,10 @@ countries beaten:
 | Model | Median RelMAE (h=3) | Win rate | Verdict |
 |---|---|---|---|
 | persistence | 1.000 | — | the baseline ("copy the old value") |
-| drift | 1.164 | 37.0% | worse than persistence |
-| **ridge** | **0.807** | **71.4%** | best — a simple linear model |
-| gradient boosting | 0.946 | 59.8% | beats persistence, but trails Ridge |
-| mlp | 0.815 | 67.2% | competitive, not the winner |
+| drift | 1.164 | 37.2% | worse than persistence |
+| **ridge** | **0.808** | **71.3%** | best — a simple linear model |
+| gradient boosting | 0.959 | 56.4% | barely beats persistence |
+| mlp | 0.830 | 68.1% | competitive, not the winner |
 
 - **ML beats persistence, modestly, and more as the horizon grows.** At 1 year the gains are
   small; at 3 years they are clearest.
@@ -38,11 +38,11 @@ countries beaten:
   this rebuild uses scikit-learn and no TensorFlow.
 - **The agronomic covariates add almost nothing.** Adding production-index and pesticide
   log-growths (the FULL set) barely changes the result versus a country's own export history
-  (AR): Ridge at h=3 is 0.806 (AR) vs 0.807 (FULL). The built-in ablation answers its own
+  (AR): Ridge at h=3 is 0.805 (AR) vs 0.808 (FULL). The built-in ablation answers its own
   question.
 - **The 2020 COVID trade shock is unpredictable three years out — and the report shows it**
-  (pooled RelMAE at target year 2020 is 1.85, versus ~0.7 for 2021–2024) instead of averaging
-  it away.
+  (pooled RelMAE at target year 2020 is 1.95, versus 0.68–0.91 for 2021–2024) instead of
+  averaging it away.
 
 ## The postmortem
 
@@ -100,8 +100,12 @@ cropcast report    # write reports/results.md, the per-country CSV, and charts
   much" is a plausible and honest finding, not a bug.
 - Export values are current US$: exchange-rate and inflation effects are not deflated.
 - FAOSTAT revises history; results are tied to the recorded access date (15 July 2026).
-- FAOSTAT nests some areas below the aggregate cut (e.g. "China" as mainland, Taiwan, Hong Kong
-  and Macao); untangling these is out of scope.
+- The panel is per-country by construction: FAOSTAT's regional/economic-group aggregates are
+  dropped, and so are the nested roll-ups and dissolved states that sit below that cut (the
+  "China" total over its four reporting economies, USSR, Yugoslav SFR, …), so no economy is
+  counted twice. Every excluded area is counted in the report. The deny-list is explicit and
+  tied to FAOSTAT's area codes, so a *newly added* nested area would not be caught
+  automatically — see [`docs/DECISIONS.md`](docs/DECISIONS.md).
 - A pooled model assumes partially shared growth dynamics; genuinely different mechanisms are
   captured only through the input features. No country-identity features in core; no uncertainty
   intervals; no causal claims.

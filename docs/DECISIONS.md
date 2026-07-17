@@ -7,6 +7,59 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-17 — Exclude nested roll-ups and dissolved states (logic review)
+
+**Context.** The 2026-07-15 decision below excluded FAOSTAT areas with Area Code >= 5000
+and explicitly logged the sub-5000 nesting ("China" as mainland + Taiwan + Hong Kong +
+Macao) as a **known limitation, not fixed** — "untangling those is out of scope". The
+logic review checked what that actually left in the panel of the real TCL snapshot, and
+the answer was nine non-country areas inside the claimed "207 countries":
+
+| Area (code) | Why it is not a country | Last valid year |
+|---|---|---|
+| China (351) | equals mainland + Taiwan + Hong Kong + Macao in **all 64 years** (verified); all four parts are also in the panel | 2024 |
+| China, excl. intra-trade (265) | derived aggregate — a third China series | 2024 |
+| Belgium-Luxembourg (15) | dissolved 1999; both successors in the panel | 1999 |
+| Czechoslovakia (51) | dissolved 1992; both successors in the panel | 1992 |
+| Ethiopia PDR (62) | dissolved 1993; both successors in the panel | 1992 |
+| Serbia and Montenegro (186) | dissolved 2006; both successors in the panel | 2005 |
+| Sudan (former) (206) | partitioned 2011; both successors in the panel | 2011 |
+| USSR (228) | dissolved 1991; successors in the panel | 1991 |
+| Yugoslav SFR (248) | dissolved 1992; successors in the panel | 1991 |
+
+China (351) and China (265) run to 2024, so they were **scored as countries** — they sat
+in the median RelMAE and the win-rate denominator while double-counting economies that
+were also scored separately. The seven dissolved states end by 2011, so they contributed
+only *training* pairs, never test pairs.
+
+**Decision.** Exclude all thirteen known non-country areas below the 5000 cut (the nine
+above plus four EU "(excluding intra-trade)" aggregates that the 12-year gate happened to
+drop anyway), counting them separately from the >= 5000 aggregates so the panel
+reconciliation still balances. Keep the four China reporting economies (41, 214, 96, 128):
+they are genuine separate entities, and only the roll-up double-counts.
+
+**Why this reverses the "out of scope" call.** The cost estimate was wrong: the fix is a
+13-entry deny-list, not an untangling exercise. And the limitation note only ever
+disclosed the China nesting — it never mentioned the dissolved states or the derived
+"(excluding intra-trade)" series. With the cost near zero and the framing explicitly
+per-country ("207 countries", "Vanuatu and the USA count equally"), disclosure was not an
+adequate substitute for correctness.
+
+**Why a deny-list and not a rule.** There is no code range or flag in the bulk file that
+separates these from real countries — FAOSTAT's own area-group file would be another
+download and another licence surface. A short, explicit, commented list keyed by stable
+area code is auditable and fails visibly (a code that vanishes simply stops matching)
+rather than silently reclassifying countries. Codes are parsed to `int` before matching,
+so a zero-padded code cannot silently bypass the filter.
+
+**Where.** `src/cropcast/panel.py` (`_NON_COUNTRY_AREA_CODES`, `_split_off_non_countries`,
+`_is_non_country_area_code`); regression tests in `tests/test_panel.py`
+(`test_nested_rollup_and_dissolved_areas_are_excluded_and_counted`,
+`test_noncountry_filter_survives_zero_padded_area_codes`). Found and fixed in the logic
+review (`docs/REVIEW_LOGIC.md`), which records the old→new result deltas.
+
+---
+
 ## 2026-07-16 — Wire up the `year_min` / `year_max` panel-window clip (code-quality review)
 
 **Context.** `Settings.year_min` / `year_max` were documented as an inclusive "clip of
