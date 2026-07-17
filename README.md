@@ -1,5 +1,7 @@
 # CropCast
 
+[![CI](https://github.com/alam-hira/cropcast/actions/workflows/ci.yml/badge.svg)](https://github.com/alam-hira/cropcast/actions/workflows/ci.yml)
+
 My MSc coursework forecast countries' agricultural export values with a neural network and
 scored **R² = −0.30** — worse than guessing the mean — because the pipeline quietly rewrote
 its own test labels, imputed the target it was predicting, and never checked a baseline.
