@@ -100,6 +100,16 @@ cropcast report    # write reports/results.md, the per-country CSV, and charts
   much" is a plausible and honest finding, not a bug.
 - Export values are current US$: exchange-rate and inflation effects are not deflated.
 - FAOSTAT revises history; results are tied to the recorded access date (15 July 2026).
+- **The most recent target year is partly estimated.** FAOSTAT's latest year (2024 in this
+  snapshot) mixes provisional figures with finalised official ones — roughly **40%** of 2024
+  export values are FAO estimates or figures sourced from international organisations rather
+  than official reported data (119 official against 34 estimated and 46 international-
+  organisation, versus ~24% non-official in 2023). Because the three-year headline forecasts to
+  the most recent years, part of what the model is scored against at the far horizon is itself
+  an estimate, not confirmed truth. This adds noise to the h=3 results independent of model
+  quality, and compounds the COVID-era unpredictability already visible in the per-year
+  breakdown. These counts are tied to the access date; FAO revises history, so a fresh fetch
+  will differ.
 - The panel is per-country by construction: FAOSTAT's regional/economic-group aggregates are
   dropped, and so are the nested roll-ups and dissolved states that sit below that cut (the
   "China" total over its four reporting economies, USSR, Yugoslav SFR, …), so no economy is

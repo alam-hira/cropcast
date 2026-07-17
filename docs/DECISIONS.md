@@ -7,6 +7,41 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-07-17 — Disclose the 2024 partial-estimate share as ~40% "non-official", not ~38% "estimated"
+
+**Context.** The h=3 headline forecasts to 2024, and 2024 is materially less official than the
+years before it. Both reviews already knew this: `docs/REVIEW_LOGIC.md` (L5) logged the flag
+counts, and `docs/AUDIT_FIXES.md` (A4) reproduced them independently. Neither number reached
+the README, so a reader had no way to know that part of what the model is scored against at
+the far horizon is itself an estimate. Added as a README limitation.
+
+**Judgement call — the share is ~40%, not the ~38% in REVIEW_LOGIC.** Re-counted from the
+cached snapshot (SHA `0598c7ac…`), on the actual target series (item 1882, `Export value`):
+
+| year | A (official) | E (estimated) | X (int'l org) | total | non-official |
+|---|---|---|---|---|---|
+| 2022 | 155 | 20 | 25 | 200 | 22.5% |
+| 2023 | 153 | 18 | 29 | 200 | 23.5% |
+| **2024** | **119** | **34** | **46** | **199** | **40.2%** |
+
+This reproduces AUDIT_FIXES A4 exactly and confirms its 40.2%. REVIEW_LOGIC's "~38%" does not
+follow from its own counts — 80/199 is 40.2% — so the README uses ~40%. The review docs are
+dated records of what each review found and are **left unamended**; correcting them in place
+would rewrite history rather than record it, which is what this log exists to avoid. Restricted
+to the 198 panel countries the figure is 40.1%, so the choice of denominator does not matter.
+
+**Judgement call — "estimates *or international-organisation figures*", not "FAO estimates".**
+The 40.2% is `E` + `X`. Only `E` (17.1%) is strictly an FAO estimate; `X` is a figure from an
+international organisation, which is not "reported by the country" but is also not FAO
+guessing. Describing the whole 40% as "FAO estimates" would overstate the case by more than
+a factor of two, so the README names both components and gives the raw counts. The honest
+claim is "not confirmed official truth", and that is what is written.
+
+**Where.** `README.md` (Honest limitations). No code change; the loader already parses the
+`Flag` column and deliberately does not gate on it (REVIEW_LOGIC L5).
+
+---
+
 ## 2026-07-17 — A *targeted* deny-list invariant, not a general nested-aggregate search (audit AF4)
 
 **Context.** The deny-list below is proven complete — but only for the 2026-07-15 snapshot
