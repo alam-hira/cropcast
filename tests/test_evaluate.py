@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from cropcast import evaluate as evaluate_module
 from cropcast.config import Settings
 from cropcast.evaluate import (
     EvalReport,
+    _ModelSpec,
     evaluate,
     rolling_origins,
     split_train_test,
@@ -37,6 +41,8 @@ def make_panel(data: dict[str, dict[int, float]]) -> Panel:
         total_observations=total,
         aggregate_areas_excluded=0,
         aggregate_observations_excluded=0,
+        noncountry_areas_excluded=0,
+        noncountry_observations_excluded=0,
         countries_considered=n,
         countries_included=n,
         countries_excluded_insufficient=0,
@@ -83,17 +89,91 @@ def test_too_few_origins_raises_degenerate() -> None:
 # --- leakage tripwire -----------------------------------------------------------------
 
 
-def test_leakage_tripwire_no_training_target_after_origin() -> None:
+def test_split_train_test_contract() -> None:
+    """`split_train_test` filters as documented (train: target_year <= T; test: origin == T).
+
+    NOTE: this only pins the helper's own contract — it asserts the predicate the function
+    just applied, so it can never catch a leak introduced *elsewhere*. The engine-level
+    tripwire below is the one that actually guards the training path.
+    """
     panel = _panel_two_growing()
     pairs = build_pairs(panel, horizon=2, feature_set="AR")
     origin = 2015
     train, test = split_train_test(pairs.frame, origin)
     assert not train.empty and not test.empty
-    # THE tripwire: no training pair's target year may exceed its origin.
     assert (train["target_year"] <= origin).all()
     assert (test["origin"] == origin).all()
     # And the test pairs forecast the future (their target is strictly after the origin).
     assert (test["target_year"] > origin).all()
+
+
+class _SpyForecaster:
+    """A Forecaster that records every training target vector the real engine hands it."""
+
+    name = "spy"
+
+    def __init__(self, sink: list[np.ndarray]) -> None:
+        self._sink = sink
+
+    def fit(self, x: np.ndarray, y: np.ndarray) -> None:
+        self._sink.append(np.asarray(y, dtype=float))
+
+    def predict_growth(self, x: np.ndarray) -> np.ndarray:
+        return np.zeros(len(x), dtype=float)
+
+
+def _panel_year_encoded() -> Panel:
+    """A series whose 1-year log-growth in year t is exactly (t - 2000)/1000.
+
+    Consequence: for horizon 1 the target g = lnX(t+1) - lnX(t) = (t+1-2000)/1000, so each
+    training target *encodes its own target year* and can be decoded straight out of the raw
+    `y` vector: target_year = round(g * 1000) + 2000. (Increments are kept tiny so the
+    cumulative product cannot overflow.)
+    """
+
+    def encoded(start: float) -> dict[int, float]:
+        values = {2000: start}
+        for t in range(2001, 2021):
+            values[t] = values[t - 1] * math.exp((t - 2000) / 1000)
+        return values
+
+    # Two countries so the pooled training path is exercised; both carry the same encoded
+    # growths (only their level differs), so every training target decodes to a real year.
+    return make_panel({"Encoded": encoded(1.0), "Encoded2": encoded(500.0)})
+
+
+def test_leakage_tripwire_engine_never_trains_on_a_future_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """THE tripwire: spy on what the *real* evaluation engine actually feeds to fit().
+
+    Unlike a property check on `split_train_test`, this decodes the target years out of the
+    training vectors the engine really passed in, so it fails if leakage is introduced
+    anywhere on the training path — including if the engine stops using the split helper at
+    all. It also covers "scalers are fit on that origin's training pairs only": every fitted
+    statistic lives inside the estimator that receives exactly this `y` (and its matching X).
+    """
+    panel = _panel_year_encoded()
+    seen: list[np.ndarray] = []
+    monkeypatch.setattr(
+        evaluate_module,
+        "_model_specs",
+        lambda horizon, settings: [
+            _ModelSpec("spy", needs_fit=True, factory=lambda: _SpyForecaster(seen))
+        ],
+    )
+    result = evaluate(panel, Settings(horizons=(1,)), model_names=("spy",))
+    origins = result.get("AR", 1, "spy").origins
+
+    assert origins == (2015, 2016, 2017, 2018, 2019)
+    assert len(seen) == len(origins)  # the engine fit once per origin, from scratch
+    for origin, y in zip(origins, seen, strict=True):
+        target_years = np.round(y * 1000).astype(int) + 2000
+        assert target_years.size > 0
+        assert int(target_years.max()) <= origin, (
+            f"LEAK: at origin {origin} the engine trained on a pair whose target year is "
+            f"{int(target_years.max())} — that value was not observable at the origin."
+        )
 
 
 # --- persistence-as-model gives RelMAE exactly 1 --------------------------------------
