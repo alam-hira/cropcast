@@ -39,7 +39,7 @@ far more than real export figures would:
   reported.
 
 These two values alone account for 65 of 792 test rows (8.2%). They are not the only
-filled-in targets: Serbia and Montenegro's 2016 row, for example, targets 30,005,840 for 2019.
+filled-in targets: Serbia and Montenegro's 2016 row, for example, targets 30,005,841.3 for 2019.
 To check:
 
 ```python
