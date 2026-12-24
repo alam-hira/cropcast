@@ -135,7 +135,8 @@ def learned_models(random_state: int = 0) -> list[Forecaster]:
 
 def growth_to_level(base: np.ndarray, growth: np.ndarray) -> np.ndarray:
     """Convert a growth-space forecast back to dollars: X̂ = base · exp(ĝ)."""
-    return np.asarray(base, dtype=float) * np.exp(np.asarray(growth, dtype=float))
+    level: np.ndarray = np.asarray(base, dtype=float) * np.exp(np.asarray(growth, dtype=float))
+    return level
 
 
 def predict_level(forecaster: Forecaster, x: np.ndarray, base: np.ndarray) -> np.ndarray:

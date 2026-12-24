@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from typing import cast
 
 import pandas as pd
 from pydantic import BaseModel, ConfigDict
@@ -363,7 +364,8 @@ def _verify_china_rollup(selected: pd.DataFrame) -> None:
     breaks = deviation > rollup.abs() * _ROLLUP_REL_TOLERANCE
     if not bool(breaks.any()):
         return
-    year = int(breaks.idxmax())  # first offending year, for a message that names one case
+    # First offending year, for a message that names one case.
+    year = int(cast(int, breaks.idxmax()))
     raise DenyListInvariantError(
         f"deny-list roll-up identity check failed: Area Code {_CHINA_ROLLUP_CODE} no longer "
         f"equals the sum of {list(_CHINA_PART_CODES)} — in {year} it reports "
