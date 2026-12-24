@@ -7,8 +7,9 @@ imputed the target it was trying to predict, and never compared itself to a naï
 so it had no way to know it was failing.
 
 This document is forensic, not self-flagellating. Each finding states plainly what the old
-code did (no code is copied in — the notebook, report, and CSVs are deliberately never
-committed to this repo), why it invalidates the result, and the specific mechanism in
+code did (the original code and its results are archived in
+[`legacy/2024-coursework/`](../legacy/2024-coursework/), with each finding mapped to its lines),
+why it invalidates the result, and the specific mechanism in
 CropCast that makes the same mistake impossible. The through-line: **you cannot trust a
 model you cannot honestly measure.**
 

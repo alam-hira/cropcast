@@ -26,3 +26,13 @@ Attribution in FAO's mandated format, one line per fetched domain:
 
 No FAOSTAT data files are distributed in this repository. They are downloaded on
 demand and cached outside the repository tree.
+
+------------------------------------------------------------------------------
+Archived 2024 coursework (legacy/2024-coursework/)
+------------------------------------------------------------------------------
+legacy/2024-coursework/results.csv contains export values derived from FAOSTAT
+and modified by the 2024 notebook (see that folder's README):
+
+  FAO. 2024. FAOSTAT: Trade: Crops and livestock products. Accessed on 22 February 2024.
+  https://www.fao.org/faostat/en/#data/TCL
+  Licence: CC-BY-4.0.

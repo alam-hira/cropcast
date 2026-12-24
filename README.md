@@ -50,7 +50,8 @@ countries beaten:
 
 The 2024 version failed in ways that are worth studying precisely because they are common.
 [`docs/POSTMORTEM.md`](docs/POSTMORTEM.md) walks through each finding and the exact CropCast
-mechanism that makes it impossible — in brief:
+mechanism that makes it impossible. The original code and results are archived in
+[`legacy/2024-coursework/`](legacy/2024-coursework/) so each finding can be checked. In brief:
 
 1. Outlier "means" overwrote real values, **including test labels** → targets are never modified.
 2. Zeros became NaN and were kNN-imputed, **including the target** → no imputation exists here.

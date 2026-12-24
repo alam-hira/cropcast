@@ -7,6 +7,22 @@ only covers choices the plan left open.
 
 ---
 
+## 2026-12-24 — Archive the 2024 coursework code and results in `legacy/2024-coursework/`
+
+**Context.** The build plan kept every coursework artifact out of the repo, so the postmortem
+could only describe the 2024 code. That left its findings uncheckable by a reader.
+
+**Decision.** Commit the notebook's code cells (`notebook_code.py`, outputs removed) and its
+results file (`results.csv`), with a README that maps each postmortem finding to its lines.
+This reverses the plan's "never committed" rule for these two files only. The submitted
+report, the nine FAOSTAT input downloads, and the HTML export with outputs stay out.
+
+**Details.** `results.csv` carries FAOSTAT TCL-derived values, so the folder README gives FAO's
+attribution. The folder is outside `_SOURCES` in `tasks.py`, `testpaths`, and the coverage
+source, so CI never lints, tests, or runs it.
+
+---
+
 ## 2026-07-17 — Disclose the 2024 partial-estimate share as ~40% "non-official", not ~38% "estimated"
 
 **Context.** The h=3 headline forecasts to 2024, and 2024 is materially less official than the
