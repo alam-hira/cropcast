@@ -8,7 +8,7 @@ R² = −0.30. This folder holds its original code and results, so the problems 
 | File | What it is |
 |---|---|
 | [`notebook_code.py`](notebook_code.py) | The notebook's code and notes, in their original order |
-| [`results.csv`](results.csv) | Predicted and actual values for 198 countries, test years 2016–2019 (792 rows), in 1000 US$ |
+| [`results.csv`](results.csv) | Predicted and actual values for 198 countries, test rows for 2016–2019 (792 rows), in thousands of US dollars. Each row's target is the export value three years after its year |
 
 The code is kept as a record. It is not part of CropCast and is not run or tested.
 
@@ -27,17 +27,19 @@ forecast.
 
 ## What the results show
 
-The "Original Values" column is what each prediction was scored against. Two values repeat
+The "Original Values" column is what each prediction was scored against: the export value
+three years after the row's year, so the 2016–2019 rows target 2019–2022. Two values repeat
 far more than real export figures would:
 
-- **3,476,399.758** appears in 58 of 792 rows (7.3%), covering 19 large exporters, among them
-  the United States, China, Brazil, Germany, India, and France. Brazil's four test targets
-  (2016–2019) all equal this one number.
-- **6,623,488.766** appears in 7 more rows, for Serbia and Montenegro and Sudan (former),
-  countries that no longer existed in those years, so these targets were filled in rather
-  than reported.
+- **3,476,399.758** appears in 58 of 792 rows (7.3%), covering 19 country entries (China and
+  China, mainland are listed separately), among them the United States, China, Brazil,
+  Germany, India, and France. All four of Brazil's rows have this one number as their target.
+- **6,623,488.766** appears in 7 more rows, for Serbia and Montenegro, and Sudan (former).
+  Neither country existed by the target years, so these targets were filled in rather than
+  reported.
 
-Together, 65 of 792 test rows (8.2%) were scored against values that were not real exports.
+These two values alone account for 65 of 792 test rows (8.2%). They are not the only
+filled-in targets: Serbia and Montenegro's 2016 row, for example, targets 30,005,840 for 2019.
 To check:
 
 ```python
